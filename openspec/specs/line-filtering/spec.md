@@ -99,7 +99,7 @@ The viewer SHALL save, load and delete named sets locally. Saving SHALL include 
 
 #### Scenario: Update a set
 - **WHEN** the user applies an edit to a member
-- **THEN** the viewer offers Update for that set without changing the stored definition
+- **THEN** the viewer enables the Update icon for that set without changing the stored definition
 - **AND** choosing Update saves only its checked members in their current order
 
 #### Scenario: Cancel a scan
@@ -114,6 +114,18 @@ The viewer SHALL save, load and delete named sets locally. Saving SHALL include 
 - **WHEN** the user adds filters or resizes the window
 - **THEN** the entire Saved sets section stays anchored to the bottom of the sidebar
 - **AND** overflowing filters and saved sets can be scrolled independently
+
+#### Scenario: Set actions
+- **WHEN** a saved set is listed
+- **THEN** the row always displays an Update icon and the same trash icon as filter rows
+- **AND** the Update icon is gray and inactive without a saveable change
+- **AND** clicking the trash icon deletes the saved set
+
+#### Scenario: Reset a set
+- **WHEN** the user chooses Reset for a changed set
+- **THEN** its saved members, order, settings and checkboxes are restored without writing to disk
+- **AND** other sets and standalone filters retain their edits
+- **AND** Reset becomes inactive until the set changes again
 
 ### Requirement: Exchange filter sets
 The viewer SHALL export one named filter set or all saved sets to a versioned JSON file and import them from a chosen file. Import SHALL validate the entire file before saving, retain unrelated sets and ask before replacing conflicting names. Export SHALL include only names and filter definitions. A single set export SHALL suggest the set name followed by `-set.json`, replacing characters invalid in filenames with underscores.

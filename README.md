@@ -36,7 +36,7 @@ Check **Invert match** to apply a filter to lines that lack the pattern. For exa
 
 Under **Saved sets** at the bottom of the sidebar, enter a name and choose **Save** to include only checked filters. The filter and set lists scroll independently. Each member shows its set names on the right. Use the checkbox beside a set to toggle it alongside other filters. Re-enabling a set restores its individual selections. Clicking the set name loads that set alone.
 
-After editing a member, choose **Update** under the set to save its checked members in their current order. Use **Save** with a new name to include checked filters from across the list.
+After editing a set, use the **Update** icon to save its checked members in their current order or the **Reset** arrow to restore its last saved state. Both icons are gray when the set has no changes. Use the trash icon to delete the saved set. Use **Save** with a new name to include checked filters from across the list.
 
 **Export** suggests a filename such as `Web-set.json` for the Web set. **Export all** writes all saved sets to one version 1 JSON file. Import validates each rule and asks before replacing existing names.
 
@@ -53,7 +53,7 @@ Drag across text in a log line and press **Ctrl+F** to search for that exact tex
 
 ## Verification
 
-The current build was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (55 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
+The current build was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (56 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
 
 | Capability | Result on both platforms |
 | --- | --- |

@@ -233,7 +233,7 @@ fn export_names_use_the_set_name_and_keep_paths_out_of_the_filename() {
 }
 
 #[test]
-fn member_labels_and_update_are_shown_after_an_edit() {
+fn set_icons_stay_visible_and_only_allow_updates_after_an_edit() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = Viewer {
         sidebar: true,
@@ -277,6 +277,27 @@ fn member_labels_and_update_are_shown_after_an_edit() {
         .unwrap();
     click(&mut app, pos2(23., name.y));
     assert!(app.filters.enabled_sets.contains("Web"));
+    let update = pos2(169., name.y);
+    let reset = pos2(199., name.y);
+    let delete = pos2(229., name.y);
+    let icon_color = |output: &egui::FullOutput| {
+        output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::LineSegment { points, stroke }
+                    if points.iter().all(|p| p.distance(update) < 10.) =>
+                {
+                    Some(stroke.color)
+                }
+                _ => None,
+            })
+            .unwrap()
+    };
+    let clean = draw(&mut app, vec![]);
+    let disabled_color = icon_color(&clean);
+    click(&mut app, update);
+    assert!(!app.settings_path.as_ref().unwrap().exists());
     let mut filters = app.filters.clone();
     filters.rows[0].rule.pattern = "retry".into();
     app.apply_rules(filters);
@@ -285,18 +306,66 @@ fn member_labels_and_update_are_shown_after_an_edit() {
         .shapes
         .iter()
         .filter_map(|shape| match &shape.shape {
-            egui::Shape::Text(text) => Some((
-                text.galley.job.text.as_str(),
-                text.pos + text.galley.size() / 2.,
-            )),
+            egui::Shape::Text(text) => Some(text.galley.job.text.as_str()),
             _ => None,
         })
         .collect();
-    assert_eq!(labels.iter().filter(|(text, _)| *text == "Web").count(), 2);
-    let update = labels.iter().find(|(text, _)| *text == "Update").unwrap().1;
+    assert_eq!(labels.iter().filter(|&&text| text == "Web").count(), 2);
+    assert!(!labels.contains(&"Update") && !labels.contains(&"Delete"));
+    assert_ne!(icon_color(&output), disabled_color);
     assert_eq!(app.settings.sets["Web"], [Filter::new("error")]);
+    click(&mut app, reset);
+    assert_eq!(app.filters.rows[0].rule.pattern, "error");
+    assert!(!app.settings_path.as_ref().unwrap().exists());
+    let mut filters = app.filters.clone();
+    filters.rows[0].rule.pattern = "retry".into();
+    app.apply_rules(filters);
+    draw(&mut app, vec![]);
     click(&mut app, update);
     assert_eq!(app.settings.sets["Web"], [Filter::new("retry")]);
+    let saved = draw(&mut app, vec![egui::Event::PointerMoved(pos2(500., 200.))]);
+    assert_eq!(icon_color(&saved), disabled_color);
+    click(&mut app, delete);
+    assert!(!app.settings.sets.contains_key("Web"));
+    assert!(app.filters.rows[0].sets.is_empty());
+}
+
+#[test]
+fn resetting_a_set_restores_saved_members_without_overwriting_shared_edits() {
+    let mut app = Viewer::default();
+    app.settings.sets.insert(
+        "Web".into(),
+        vec![Filter::new("error"), Filter::new("retry")],
+    );
+    app.settings
+        .sets
+        .insert("Other".into(), vec![Filter::new("error")]);
+    app.toggle_set("Web");
+    let mut filters = app.filters.clone();
+    filters.rows[0].sets.insert("Other".into());
+    filters.enabled_sets.insert("Other".into());
+    filters.rows[0].rule.pattern = "edited".into();
+    filters.rows[1].rule.enabled = false;
+    filters.rows.push(Filter::new("local").into());
+    app.apply_rules(filters);
+    app.move_rule(1, 0);
+    app.reset_set("Web");
+    let members = app
+        .filters
+        .rows
+        .iter()
+        .filter(|row| row.sets.contains("Web"))
+        .map(|row| &row.rule)
+        .collect::<Vec<_>>();
+    assert_eq!(members, app.settings.sets["Web"].iter().collect::<Vec<_>>());
+    assert!(
+        app.filters
+            .rows
+            .iter()
+            .any(|row| row.sets.contains("Other") && row.rule.pattern == "edited")
+    );
+    assert_eq!(app.rules.matching("local").count(), 1);
+    assert_eq!(app.rules.matching("retry").count(), 1);
 }
 
 #[test]

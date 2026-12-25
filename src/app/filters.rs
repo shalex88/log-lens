@@ -26,7 +26,47 @@ fn action_button(
         rect.center(),
         egui::Stroke::new(1.5, visuals.fg_stroke.color),
     );
-    response.on_hover_text(label).clicked()
+    response
+        .on_hover_text(label)
+        .on_disabled_hover_text(label)
+        .clicked()
+}
+
+fn save_icon(painter: &egui::Painter, center: egui::Pos2, stroke: egui::Stroke) {
+    let point = |x, y| center + vec2(x, y);
+    painter.add(egui::Shape::closed_line(
+        vec![
+            point(-6., -6.),
+            point(3., -6.),
+            point(6., -3.),
+            point(6., 6.),
+            point(-6., 6.),
+        ],
+        stroke,
+    ));
+    painter.line_segment([point(-3., -3.), point(2., -3.)], stroke);
+    painter.add(egui::Shape::line(
+        vec![point(-3., 6.), point(-3., 0.), point(3., 0.), point(3., 6.)],
+        stroke,
+    ));
+}
+
+fn reset_icon(painter: &egui::Painter, center: egui::Pos2, stroke: egui::Stroke) {
+    let arc = (0..=18)
+        .map(|step| {
+            let angle = (202.5 + step as f32 * 15.).to_radians();
+            center + vec2(angle.cos(), angle.sin()) * 5.5
+        })
+        .collect();
+    painter.add(egui::Shape::line(arc, stroke));
+    painter.add(egui::Shape::line(
+        vec![
+            center + vec2(-5., -6.),
+            center + vec2(-5., -2.),
+            center + vec2(-1., -2.),
+        ],
+        stroke,
+    ));
 }
 
 fn pencil(painter: &egui::Painter, center: egui::Pos2, stroke: egui::Stroke) {
@@ -152,6 +192,13 @@ impl From<Vec<Filter>> for FilterList {
 }
 
 impl FilterList {
+    fn set_rows<'a>(name: &'a str, saved: &'a [Filter]) -> impl Iterator<Item = FilterRow> + 'a {
+        saved.iter().cloned().map(|rule| FilterRow {
+            rule,
+            sets: BTreeSet::from([name.to_owned()]),
+        })
+    }
+
     fn compile(&self) -> Result<Rules, String> {
         let rules: Vec<_> = self
             .rows
@@ -167,11 +214,7 @@ impl FilterList {
 
     fn enable_set(&mut self, name: &str, saved: &[Filter]) {
         if !self.rows.iter().any(|row| row.sets.contains(name)) {
-            self.rows
-                .extend(saved.iter().cloned().map(|rule| FilterRow {
-                    rule,
-                    sets: BTreeSet::from([name.to_owned()]),
-                }));
+            self.rows.extend(Self::set_rows(name, saved));
         }
         self.enabled_sets.insert(name.to_owned());
     }
@@ -218,6 +261,34 @@ impl Viewer {
     fn load_set(&mut self, name: &str) {
         let mut filters = FilterList::default();
         filters.enable_set(name, &self.settings.sets[name]);
+        self.apply_rules(filters);
+    }
+
+    pub(super) fn reset_set(&mut self, name: &str) {
+        let mut filters = self.filters.clone();
+        let mut saved = FilterList::set_rows(name, &self.settings.sets[name]);
+        let mut rows = Vec::with_capacity(filters.rows.len());
+        let mut insert_at = None;
+        for mut row in filters.rows {
+            if !row.sets.remove(name) {
+                rows.push(row);
+                continue;
+            }
+            if let Some(mut restored) = saved.next() {
+                if row.rule == restored.rule {
+                    restored.sets.append(&mut row.sets);
+                }
+                rows.push(restored);
+            }
+            // A changed shared row still belongs to its other sets.
+            if !row.sets.is_empty() {
+                rows.push(row);
+            }
+            insert_at = Some(rows.len());
+        }
+        let index = insert_at.unwrap_or(rows.len());
+        rows.splice(index..index, saved);
+        filters.rows = rows;
         self.apply_rules(filters);
     }
 
@@ -443,12 +514,7 @@ impl Viewer {
                     }
                 }
                 if let Some(index) = remove {
-                    let removed = filters.rows.remove(index);
-                    for name in removed.sets {
-                        if !filters.rows.iter().any(|row| row.sets.contains(&name)) {
-                            filters.enabled_sets.remove(&name);
-                        }
-                    }
+                    filters.rows.remove(index);
                     changed = true;
                 }
                 if let Some((from, slot)) = reorder {
@@ -536,10 +602,11 @@ impl Viewer {
     fn set_controls(&mut self, ui: &mut Ui, name: &str) {
         let filters = self.pending.as_ref().unwrap_or(&self.filters);
         let mut enabled = filters.enabled_sets.contains(name);
-        let changed = filters.rows.iter().any(|row| row.sets.contains(name))
+        let changed = (enabled || filters.rows.iter().any(|row| row.sets.contains(name)))
             && filters.changed_set(name, &self.settings.sets[name]);
-        let can_update = enabled
-            && self.pending.is_none()
+        let can_reset = changed && self.pending.is_none();
+        let can_update = can_reset
+            && enabled
             && filters
                 .rows
                 .iter()
@@ -553,29 +620,35 @@ impl Viewer {
                 {
                     self.toggle_set(name);
                 }
-                let width = (ui.available_width() - 130.).max(36.);
-                if ui
-                    .add_sized([width, 24.], egui::Button::new(name).truncate())
-                    .on_hover_text(format!("Load only {name}"))
-                    .clicked()
-                {
-                    self.load_set(name);
-                }
-                if ui.small_button("Export").clicked() {
-                    self.export_file(Some(name));
-                }
-                if ui.small_button("Delete").clicked() && self.persist_set(name, None) {
-                    self.detach_set(name);
-                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if action_button(ui, "Delete", trash) && self.persist_set(name, None) {
+                        self.detach_set(name);
+                    }
+                    let reset =
+                        ui.add_enabled_ui(can_reset, |ui| action_button(ui, "Reset", reset_icon));
+                    if reset.inner {
+                        self.reset_set(name);
+                    }
+                    let update =
+                        ui.add_enabled_ui(can_update, |ui| action_button(ui, "Update", save_icon));
+                    if update.inner {
+                        self.save_set(name, SetSave::Update);
+                    }
+                    if ui.small_button("Export").clicked() {
+                        self.export_file(Some(name));
+                    }
+                    if ui
+                        .add_sized(
+                            [ui.available_width(), 24.],
+                            egui::Button::new(name).truncate(),
+                        )
+                        .on_hover_text(format!("Load only {name}"))
+                        .clicked()
+                    {
+                        self.load_set(name);
+                    }
+                });
             });
-            if changed
-                && ui
-                    .add_enabled(can_update, egui::Button::new("Update").small())
-                    .on_hover_text(format!("Save checked members of {name}"))
-                    .clicked()
-            {
-                self.save_set(name, SetSave::Update);
-            }
         });
     }
 
