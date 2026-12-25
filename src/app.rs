@@ -44,6 +44,14 @@ const GUTTER: f32 = 102.;
 const BAR: f32 = 14.;
 const TRACK: f32 = 9.;
 
+fn bookmark_color(ui: &Ui) -> Color32 {
+    if ui.visuals().dark_mode {
+        Color32::from_rgb(25, 175, 150)
+    } else {
+        Color32::from_rgb(0, 125, 105)
+    }
+}
+
 #[derive(Default)]
 pub struct Viewer {
     log: Option<Arc<Log>>,
@@ -294,7 +302,16 @@ impl Viewer {
         }
         let filter_track = !self.matches.lines.is_empty();
         let search_track = self.search.as_ref().is_some_and(|s| !s.is_empty());
-        let markers = TRACK * (u8::from(filter_track) + u8::from(search_track)) as f32;
+        let height = (bounds.height() - BAR).floor().max(1.) as usize;
+        let mut bookmarks: Vec<_> = self
+            .bookmarks
+            .iter()
+            .filter_map(|&line| self.projection.marker_pixel(line, height))
+            .collect();
+        bookmarks.dedup();
+        let tracks =
+            u8::from(filter_track) + u8::from(search_track) + u8::from(!bookmarks.is_empty());
+        let markers = TRACK * f32::from(tracks);
         let area = Rect::from_min_max(bounds.min, bounds.max - vec2(BAR + markers, BAR));
         let body = Rect::from_min_max(area.min + vec2(GUTTER, 0.), area.max);
         if ui.rect_contains_pointer(area) {
@@ -311,9 +328,8 @@ impl Viewer {
             pos2(area.right() + markers, area.top()),
             pos2(bounds.right(), area.bottom()),
         );
+        let mut track = Rect::from_min_size(area.right_top(), vec2(TRACK, area.height()));
         if filter_track {
-            let track = Rect::from_min_size(area.right_top(), vec2(TRACK, area.height()));
-            let height = track.height().floor().max(1.) as usize;
             let painter = ui.painter_at(track);
             for (pixel, rule) in self.matches.markers(&self.projection, height) {
                 let y = track.top() + pixel as f32;
@@ -323,15 +339,22 @@ impl Viewer {
                     accent(self.filters.rows[rule].rule.color),
                 );
             }
+            track = track.translate(vec2(TRACK, 0.));
         }
         if let Some(search) = &self.search
             && search_track
         {
-            let track = Rect::from_min_size(
-                vertical.left_top() - vec2(TRACK, 0.),
-                vec2(TRACK, area.height()),
-            );
             paint_markers(ui, track, search, &self.projection);
+            track = track.translate(vec2(TRACK, 0.));
+        }
+        if !bookmarks.is_empty() {
+            let painter = ui.painter_at(track);
+            let radius = 3_f32.min(track.height() / 2.);
+            for pixel in bookmarks {
+                let y = (track.top() + pixel as f32)
+                    .clamp(track.top() + radius, track.bottom() - radius);
+                painter.circle_filled(pos2(track.center().x, y), radius, bookmark_color(ui));
+            }
         }
         if max_first > 0 {
             let mut value = self.first as f64;
@@ -511,7 +534,7 @@ impl Viewer {
                 ui.painter().circle_filled(
                     marker.center(),
                     5.,
-                    fill.map_or(accent([25, 175, 150]), contrast),
+                    fill.map_or(bookmark_color(ui), contrast),
                 );
             }
             if let Some((line, range)) = &self.text_selection
@@ -563,9 +586,8 @@ fn paint_markers(ui: &Ui, track: Rect, search: &Search, view: &Projection) {
         );
     }
     if let Some((line, _)) = search.current()
-        && let Some(row) = view.row(line)
+        && let Some(pixel) = view.marker_pixel(line, height)
     {
-        let pixel = row * (height - 1) / view.len().saturating_sub(1).max(1);
         let y = (track.top() + pixel as f32 - 2.)
             .clamp(track.top(), (track.bottom() - 5.).max(track.top()));
         painter.rect_filled(

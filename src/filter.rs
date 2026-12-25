@@ -301,6 +301,15 @@ impl Projection {
         (span.start <= source).then(|| span.row + (source - span.start))
     }
 
+    /// Map a source line to a scrollbar pixel only when it belongs to this view.
+    pub fn marker_pixel(&self, line: usize, height: usize) -> Option<usize> {
+        if height == 0 {
+            return None;
+        }
+        let row = self.row(line)?;
+        Some(row * (height - 1) / (self.len() - 1).max(1))
+    }
+
     /// Return one marker per occupied pixel, skipping dense runs by binary search.
     pub(crate) fn marker_pixels<T>(
         &self,

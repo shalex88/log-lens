@@ -40,7 +40,7 @@ After editing a set, use the **Update** icon to save its checked members in thei
 
 **Export** suggests a filename such as `Web-set.json` for the Web set. **Export all** writes all saved sets to one version 1 JSON file. Import validates each rule and asks before replacing existing names.
 
-Drag across text in a log line and press **Ctrl+F** to search for that exact text. This switches to literal search and keeps Match case. Find in view searches for literal text by default. Enable **Regex** to search with a regular expression such as `status=5\d{2}`. Each line is searched independently. Hover over **Invalid regex** for details if the expression is incomplete. Find highlights every nonempty occurrence in the current view. Yellow highlights mark matches and orange marks the current hit. Ticks beside the scrollbar show matching rows throughout the view, including offscreen results. Go to an original line number or select a bookmark to reveal a hidden line in All. The appearance selector offers Light, Dark and System. Themes, filter sets and bookmarks persist locally.
+Drag across text in a log line and press **Ctrl+F** to search for that exact text. This switches to literal search and keeps Match case. Find in view searches for literal text by default. Enable **Regex** to search with a regular expression such as `status=5\d{2}`. Each line is searched independently. Hover over **Invalid regex** for details if the expression is incomplete. Find highlights every nonempty occurrence in the current view. Yellow highlights mark matches and orange marks the current hit. Ticks beside the scrollbar show matching rows throughout the view, including offscreen results. Teal dots beside the scrollbar mark bookmarked lines in the current view, including offscreen lines. Bookmarks outside the view stay in the Bookmarks menu. Select one to reveal it in All unless a hiding filter excludes it. The appearance selector offers Light, Dark and System. Themes, filter sets and bookmarks persist locally.
 
 | Shortcut | Action |
 | --- | --- |
@@ -53,7 +53,7 @@ Drag across text in a log line and press **Ctrl+F** to search for that exact tex
 
 ## Verification
 
-The current build was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (56 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
+The current build was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (57 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
 
 | Capability | Result on both platforms |
 | --- | --- |

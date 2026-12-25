@@ -595,6 +595,81 @@ fn filter_and_search_markers_coexist_and_follow_rule_changes() {
 }
 
 #[test]
+fn bookmark_dots_follow_the_view_and_coexist_with_other_markers() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    writeln!(file, "error").unwrap();
+    for _ in 0..100 {
+        writeln!(file, "idle").unwrap();
+    }
+    writeln!(file, "error").unwrap();
+    let mut app = Viewer::default();
+    app.finish_load(Log::open(file.path()));
+    for line in [1, 2, 50, 102] {
+        app.toggle_bookmark(line);
+    }
+    let rule = Filter::new("error");
+    app.apply_rules(vec![rule.clone()]);
+    let result = app.filter.wait().unwrap();
+    app.finish_filter(result);
+    app.query = "error".into();
+    app.start_search(false);
+    let result = app.search_job.wait().unwrap();
+    app.finish_search(result);
+    let dots = |app: &mut Viewer| {
+        let output = render(app);
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Circle(dot) if dot.center.x > 950. => Some(dot.center),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    for theme in [log_lens::Theme::Light, log_lens::Theme::Dark] {
+        app.settings.theme = theme;
+        let marks = dots(&mut app);
+        assert_eq!(marks.len(), 4);
+        assert!(marks[3].y - marks[0].y > 400.);
+        assert!(!app.rows.iter().any(|(line, _)| *line == 102));
+        let output = render(&mut app);
+        for color in [accent(rule.color), ACTIVE_HIT] {
+            assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+                egui::Shape::Rect(rect) if rect.fill == color && rect.rect.left() > 940.
+                    && rect.rect.right() < marks[0].x && (rect.rect.top() - marks[0].y).abs() < 6.
+            )));
+        }
+    }
+    app.query.clear();
+    app.view = View::Matches;
+    app.rebuild_view();
+    assert_eq!(dots(&mut app).len(), 2);
+    app.view = View::Context {
+        before: 1,
+        after: 1,
+    };
+    app.rebuild_view();
+    let context = dots(&mut app);
+    assert_eq!(context.len(), 3);
+    assert!((context[1].y - context[0].y) > 100.);
+    app.toggle_bookmark(2);
+    assert_eq!(dots(&mut app).len(), 2);
+    app.view = View::All;
+    app.rebuild_view();
+    assert_eq!(dots(&mut app).len(), 3);
+    let mut hide = Filter::new("idle");
+    hide.hide = true;
+    app.apply_rules(vec![hide]);
+    let result = app.filter.wait().unwrap();
+    app.finish_filter(result);
+    assert_eq!(dots(&mut app).len(), 2);
+    app.toggle_bookmark(1);
+    app.toggle_bookmark(102);
+    assert!(dots(&mut app).is_empty());
+    assert!(app.bookmarks.contains(&50));
+}
+
+#[test]
 fn scrollbar_marks_hits_outside_the_rendered_page() {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     writeln!(file, "error").unwrap();
