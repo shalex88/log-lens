@@ -17,6 +17,10 @@ A successful version tag SHALL publish Windows and Linux x86-64 archives with SH
 - **WHEN** a user extracts the Linux tarball on a compatible desktop
 - **THEN** the included viewer has executable permissions
 
+#### Scenario: Publish release notes
+- **WHEN** a matching annotated tag includes version-specific release notes
+- **THEN** the release page shows those notes alongside the downloads
+
 ### Requirement: Release checks
 The workflow SHALL publish only after both platform builds and checks pass for a tag matching the Cargo package version.
 

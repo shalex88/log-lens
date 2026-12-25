@@ -70,5 +70,5 @@ jobs:
           windows="log-lens-$GITHUB_REF_NAME-windows-x86_64.zip"
           sha256sum "$linux" "$windows" > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "Log Lens $GITHUB_REF_NAME" \
-            --notes "Extract the Windows ZIP and run log-lens.exe, or extract the Linux tarball and run ./log-lens. SHA256SUMS contains the checksums for both downloads." \
+            --notes-from-tag \
             "$linux" "$windows" SHA256SUMS
