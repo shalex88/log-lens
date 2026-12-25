@@ -1,5 +1,7 @@
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Ui, pos2, vec2};
-use log_lens::{Filter, FilterSets, Job, Log, Projection, Rules, Search, Settings, View};
+use log_lens::{
+    Filter, FilterMatches, FilterSets, Job, Log, Projection, Rules, Search, Settings, View,
+};
 use std::collections::BTreeSet;
 use std::io;
 use std::path::PathBuf;
@@ -39,16 +41,17 @@ const ACTIVE_HIT: Color32 = Color32::from_rgb(255, 146, 47);
 const ROW: f32 = 25.;
 const GUTTER: f32 = 102.;
 const BAR: f32 = 14.;
+const TRACK: f32 = 9.;
 
 #[derive(Default)]
 pub struct Viewer {
     log: Option<Arc<Log>>,
     load: Job<Log>,
-    filter: Job<(Rules, Vec<usize>)>,
+    filter: Job<(Rules, FilterMatches)>,
     filters: Vec<Filter>,
     pending: Option<Vec<Filter>>,
     rules: Rules,
-    matches: Vec<usize>,
+    matches: FilterMatches,
     view: View,
     projection: Projection,
     settings: Settings,
@@ -128,7 +131,7 @@ impl Viewer {
                 self.message.clear();
                 self.selected = usize::from(!log.is_empty());
                 self.log = Some(Arc::new(log));
-                self.matches.clear();
+                self.matches = FilterMatches::default();
                 self.view = View::All;
                 self.rebuild_view();
                 if !self.filters.is_empty() {
@@ -199,7 +202,7 @@ impl Viewer {
                     ui.label(format!(
                         "{} shown  ·  {} matched  ·  {} lines",
                         self.projection.len(),
-                        self.matches.len(),
+                        self.matches.lines.len(),
                         log.len()
                     ));
                 }
@@ -281,11 +284,9 @@ impl Viewer {
             self.first = first_for(self.projection.row(self.selected).unwrap_or(0), total, page);
             self.reveal = false;
         }
-        let markers = if self.search.as_ref().is_some_and(|s| !s.is_empty()) {
-            9.
-        } else {
-            0.
-        };
+        let filter_track = !self.matches.lines.is_empty();
+        let search_track = self.search.as_ref().is_some_and(|s| !s.is_empty());
+        let markers = TRACK * (u8::from(filter_track) + u8::from(search_track)) as f32;
         let area = Rect::from_min_max(bounds.min, bounds.max - vec2(BAR + markers, BAR));
         let body = Rect::from_min_max(area.min + vec2(GUTTER, 0.), area.max);
         if ui.rect_contains_pointer(area) {
@@ -302,12 +303,25 @@ impl Viewer {
             pos2(area.right() + markers, area.top()),
             pos2(bounds.right(), area.bottom()),
         );
+        if filter_track {
+            let track = Rect::from_min_size(area.right_top(), vec2(TRACK, area.height()));
+            let height = track.height().floor().max(1.) as usize;
+            let painter = ui.painter_at(track);
+            for (pixel, rule) in self.matches.markers(&self.projection, height) {
+                let y = track.top() + pixel as f32;
+                painter.rect_filled(
+                    Rect::from_min_size(pos2(track.left() + 1., y), vec2(TRACK - 2., 2.)),
+                    0.,
+                    accent(self.filters[rule].color),
+                );
+            }
+        }
         if let Some(search) = &self.search
-            && !search.is_empty()
+            && search_track
         {
-            let track = Rect::from_min_max(
-                pos2(area.right(), area.top()),
-                pos2(vertical.left(), area.bottom()),
+            let track = Rect::from_min_size(
+                vertical.left_top() - vec2(TRACK, 0.),
+                vec2(TRACK, area.height()),
             );
             paint_markers(ui, track, search, &self.projection);
         }

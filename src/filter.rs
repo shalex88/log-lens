@@ -42,6 +42,7 @@ impl Filter {
 #[derive(Default)]
 pub struct Rules {
     active: Vec<(usize, Regex)>,
+    rule_count: usize,
 }
 
 impl Rules {
@@ -53,7 +54,10 @@ impl Rules {
                 active.push((index, regex));
             }
         }
-        Ok(Self { active })
+        Ok(Self {
+            active,
+            rule_count: filters.len(),
+        })
     }
 
     pub fn is_empty(&self) -> bool {
@@ -66,6 +70,25 @@ impl Rules {
             .filter_map(move |(i, regex)| regex.is_match(line).then_some(*i))
     }
 
+    pub fn scan_with_markers(&self, log: &Log, progress: &Progress) -> io::Result<FilterMatches> {
+        let mut hits = FilterMatches {
+            lines: Vec::new(),
+            by_rule: vec![Vec::new(); self.rule_count],
+        };
+        if !self.is_empty() {
+            log.scan(1..=log.len(), log.len(), progress, |number, text| {
+                let mut matching = self.matching(text).peekable();
+                if matching.peek().is_some() {
+                    hits.lines.push(number);
+                    for index in matching {
+                        hits.by_rule[index].push(number);
+                    }
+                }
+            })?;
+        }
+        Ok(hits)
+    }
+
     pub fn scan(&self, log: &Log, progress: &Progress) -> io::Result<Vec<usize>> {
         let mut matches = Vec::new();
         if !self.is_empty() {
@@ -76,6 +99,36 @@ impl Rules {
             })?;
         }
         Ok(matches)
+    }
+}
+
+/// Sorted source positions for the current rules and their union.
+#[derive(Default)]
+pub struct FilterMatches {
+    pub lines: Vec<usize>,
+    by_rule: Vec<Vec<usize>>,
+}
+
+impl FilterMatches {
+    pub fn move_rule(&mut self, from: usize, to: usize) {
+        if from < self.by_rule.len() && to < self.by_rule.len() {
+            let positions = self.by_rule.remove(from);
+            self.by_rule.insert(to, positions);
+        }
+    }
+
+    pub fn markers(&self, view: &Projection, height: usize) -> Vec<(usize, usize)> {
+        let mut pixels = vec![None; height];
+        for (rule, lines) in self.by_rule.iter().enumerate() {
+            for pixel in view.marker_pixels(lines, height, |&number| number) {
+                pixels[pixel].get_or_insert(rule);
+            }
+        }
+        pixels
+            .into_iter()
+            .enumerate()
+            .filter_map(|(pixel, rule)| rule.map(|index| (pixel, index)))
+            .collect()
     }
 }
 
@@ -163,6 +216,43 @@ impl Projection {
             .spans
             .get(self.spans.partition_point(|span| span.end < source))?;
         (span.start <= source).then(|| span.row + (source - span.start))
+    }
+
+    /// Return one marker per occupied pixel, skipping dense runs by binary search.
+    pub(crate) fn marker_pixels<T>(
+        &self,
+        lines: &[T],
+        height: usize,
+        line_number: impl Fn(&T) -> usize,
+    ) -> Vec<usize> {
+        if height == 0 || self.is_empty() || lines.is_empty() {
+            return Vec::new();
+        }
+        if height == 1 || self.len() == 1 {
+            return vec![0];
+        }
+        let last_row = self.len() - 1;
+        let last_pixel = height - 1;
+        let mut pixels = Vec::new();
+        let mut remaining = lines;
+        while let Some(line) = remaining.first() {
+            let Some(row) = self.row(line_number(line)) else {
+                remaining = &remaining[1..];
+                continue;
+            };
+            let pixel = row * last_pixel / last_row;
+            pixels.push(pixel);
+            if pixel == last_pixel {
+                break;
+            }
+            let next_row = ((pixel + 1) * last_row).div_ceil(last_pixel);
+            let Some(next_line) = self.source(next_row) else {
+                break;
+            };
+            let skip = remaining.partition_point(|entry| line_number(entry) < next_line);
+            remaining = &remaining[skip..];
+        }
+        pixels
     }
 
     pub fn lines(&self) -> impl Iterator<Item = usize> + '_ {

@@ -32,6 +32,90 @@ fn saved_set_names_leave_room_for_the_log() {
 }
 
 #[test]
+fn filter_and_search_markers_coexist_and_follow_rule_changes() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    writeln!(file, "error retry").unwrap();
+    for _ in 0..100 {
+        writeln!(file, "idle").unwrap();
+    }
+    writeln!(file, "retry").unwrap();
+    let mut app = Viewer::default();
+    app.finish_load(Log::open(file.path()));
+    let mut error = Filter::new("error");
+    error.color = [220, 53, 64];
+    let mut retry = Filter::new("retry");
+    retry.color = [15, 180, 115];
+    app.apply_rules(vec![error.clone(), retry.clone()]);
+    let result = app.filter.wait().unwrap();
+    app.finish_filter(result);
+    app.query = "retry".into();
+    app.start_search(false);
+    let result = app.search_job.wait().unwrap();
+    app.finish_search(result);
+    let markers = |app: &mut Viewer| {
+        render(app)
+            .shapes
+            .into_iter()
+            .filter_map(|shape| match shape.shape {
+                egui::Shape::Rect(rect) if rect.rect.left() > 940. && rect.rect.height() <= 5. => {
+                    Some((rect.fill, rect.rect.left(), rect.rect.top()))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    for theme in [log_lens::Theme::Light, log_lens::Theme::Dark] {
+        app.settings.theme = theme;
+        let marks = markers(&mut app);
+        let first = marks
+            .iter()
+            .find(|mark| mark.0 == accent(error.color))
+            .unwrap();
+        let last = marks
+            .iter()
+            .find(|mark| mark.0 == accent(retry.color))
+            .unwrap();
+        let current = marks.iter().find(|mark| mark.0 == ACTIVE_HIT).unwrap();
+        assert!(last.2 - first.2 > 400.);
+        assert!(first.1 < current.1);
+        assert!(!app.rows.iter().any(|(line, _)| *line == 102));
+    }
+    app.move_rule(1, 0);
+    let marks = markers(&mut app);
+    assert_eq!(
+        marks
+            .iter()
+            .filter(|mark| mark.0 == accent(retry.color))
+            .count(),
+        2
+    );
+    assert!(!marks.iter().any(|mark| mark.0 == accent(error.color)));
+    app.query.clear();
+    app.start_search(false);
+    let marks = markers(&mut app);
+    assert_eq!(
+        marks
+            .iter()
+            .filter(|mark| mark.0 == accent(retry.color))
+            .count(),
+        2
+    );
+    assert!(!marks.iter().any(|mark| mark.0 == ACTIVE_HIT));
+    retry.enabled = false;
+    app.apply_rules(vec![retry.clone(), error.clone()]);
+    let result = app.filter.wait().unwrap();
+    app.finish_filter(result);
+    assert!(
+        !markers(&mut app)
+            .iter()
+            .any(|mark| mark.0 == accent(retry.color))
+    );
+    error.enabled = false;
+    app.apply_rules(vec![retry, error]);
+    assert!(markers(&mut app).is_empty());
+}
+
+#[test]
 fn scrollbar_marks_hits_outside_the_rendered_page() {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     writeln!(file, "error").unwrap();
@@ -221,20 +305,20 @@ fn invalid_edit_and_cancellation_keep_the_previous_rules() {
     app.apply_rules(vec![Filter::new("error")]);
     let result = app.filter.wait().unwrap();
     app.finish_filter(result);
-    assert_eq!(app.matches, [1]);
+    assert_eq!(app.matches.lines, [1]);
     let mut broken = Filter::new("[");
     broken.regex = true;
     app.apply_rules(vec![broken]);
     assert_eq!(app.filters[0].pattern, "error");
     app.apply_rules(vec![Filter::new("fail")]);
     app.cancel_filter();
-    assert_eq!(app.matches, [1]);
+    assert_eq!(app.matches.lines, [1]);
     assert_eq!(app.filters[0].pattern, "error");
     app.apply_rules(vec![Filter::new("error")]);
     app.apply_rules(vec![Filter::new("fail")]);
     let result = app.filter.wait().unwrap();
     app.finish_filter(result);
-    assert_eq!(app.matches, [3]);
+    assert_eq!(app.matches.lines, [3]);
     app.apply_rules(vec![]);
     assert_eq!(app.view, View::All);
     assert_eq!(app.projection.len(), 3);
@@ -253,10 +337,10 @@ fn sample_log() {
     app.apply_rules(vec![Filter::new("error"), Filter::new("fail")]);
     let result = app.filter.wait().unwrap();
     app.finish_filter(result);
-    assert_eq!(app.matches.len(), 16);
+    assert_eq!(app.matches.lines.len(), 16);
     let log = app.log.as_ref().unwrap();
     let mut overlap = 0;
-    for &line in &app.matches {
+    for &line in &app.matches.lines {
         let text = log.line(line).unwrap();
         if app.rules.matching(&text).count() == 2 {
             assert_eq!(app.rules.matching(&text).next(), Some(0));
@@ -408,7 +492,7 @@ fn drag_moves_a_rule_without_rescanning_or_swapping_neighbors() {
             .collect::<Vec<_>>(),
         ["beta", "gamma", "alpha"]
     );
-    assert_eq!(app.matches, [1]);
+    assert_eq!(app.matches.lines, [1]);
     assert_eq!(app.rules.matching("alpha gamma").next(), Some(1));
     assert!(app.filter.progress().is_none());
     app.move_rule(2, 0);

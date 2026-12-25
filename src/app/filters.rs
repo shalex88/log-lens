@@ -56,11 +56,11 @@ impl Viewer {
             && !rules.is_empty()
         {
             self.filter.start(move |progress| {
-                let matches = rules.scan(&log, progress)?;
+                let matches = rules.scan_with_markers(&log, progress)?;
                 Ok((rules, matches))
             });
         } else {
-            self.finish_filter(Ok((rules, Vec::new())));
+            self.finish_filter(Ok((rules, FilterMatches::default())));
         }
     }
 
@@ -70,7 +70,7 @@ impl Viewer {
         self.draft = None;
     }
 
-    pub(super) fn finish_filter(&mut self, result: io::Result<(Rules, Vec<usize>)>) {
+    pub(super) fn finish_filter(&mut self, result: io::Result<(Rules, FilterMatches)>) {
         let Some(filters) = self.pending.take() else {
             return;
         };
@@ -90,7 +90,7 @@ impl Viewer {
 
     pub(super) fn rebuild_view(&mut self) {
         let total = self.log.as_ref().map_or(0, |log| log.len());
-        self.projection = Projection::new(total, &self.matches, self.view);
+        self.projection = Projection::new(total, &self.matches.lines, self.view);
         if self.projection.row(self.selected).is_none() {
             self.selected = self.projection.source(0).unwrap_or(0);
         }
@@ -132,7 +132,8 @@ impl Viewer {
             return;
         }
         let rule = filters.remove(from);
-        filters.insert(slot - usize::from(slot > from), rule);
+        let to = slot - usize::from(slot > from);
+        filters.insert(to, rule);
         self.draft = None;
         if self.pending.is_some() {
             self.apply_rules(filters);
@@ -142,6 +143,7 @@ impl Viewer {
                 Ok(rules) => {
                     self.filters = filters;
                     self.rules = rules;
+                    self.matches.move_rule(from, to);
                 }
                 Err(error) => self.message = error,
             }

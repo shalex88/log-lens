@@ -1,7 +1,7 @@
 //! Local log analysis for Log Lens.
 
 mod filter;
-pub use filter::{Filter, Projection, Rules, View};
+pub use filter::{Filter, FilterMatches, Projection, Rules, View};
 
 mod log;
 pub use log::Log;

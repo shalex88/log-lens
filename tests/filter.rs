@@ -1,4 +1,45 @@
-use log_lens::{Filter, Projection, Rules, View};
+use log_lens::{Filter, Log, Progress, Projection, Rules, View};
+use std::io::Write;
+
+#[test]
+fn filter_markers_follow_priority_and_projection() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    writeln!(file, "idle\nred blue\nidle\nidle\nidle\nblue\nidle").unwrap();
+    let log = Log::open(file.path()).unwrap();
+    let mut disabled = Filter::new("idle");
+    disabled.enabled = false;
+    let rules = Rules::compile(&[disabled, Filter::new("red"), Filter::new("blue")]).unwrap();
+    let mut hits = rules.scan_with_markers(&log, &Progress::default()).unwrap();
+    assert_eq!(hits.lines, [2, 6]);
+    let all = Projection::new(7, &hits.lines, View::All);
+    assert_eq!(hits.markers(&all, 7), [(1, 1), (5, 2)]);
+    let context = Projection::new(
+        7,
+        &hits.lines,
+        View::Context {
+            before: 1,
+            after: 1,
+        },
+    );
+    assert_eq!(hits.markers(&context, 6), [(1, 1), (4, 2)]);
+    let matches = Projection::new(7, &hits.lines, View::Matches);
+    assert_eq!(hits.markers(&matches, 11), [(0, 1), (10, 2)]);
+    hits.move_rule(2, 1);
+    assert_eq!(hits.markers(&matches, 11), [(0, 1), (10, 1)]);
+    assert_eq!(hits.markers(&all, 1), [(0, 1)]);
+}
+
+#[test]
+fn dense_filter_markers_are_bounded_by_track_height() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    file.write_all(&b"error\n".repeat(1000)).unwrap();
+    let log = Log::open(file.path()).unwrap();
+    let rules = Rules::compile(&[Filter::new("error")]).unwrap();
+    let hits = rules.scan_with_markers(&log, &Progress::default()).unwrap();
+    let view = Projection::new(1000, &hits.lines, View::All);
+    assert_eq!(hits.markers(&view, 3), [(0, 0), (1, 0), (2, 0)]);
+    assert!(hits.markers(&view, 0).is_empty());
+}
 
 #[test]
 fn ordered_rules_combine_and_respect_case() {
