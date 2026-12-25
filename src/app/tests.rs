@@ -1,3 +1,4 @@
+use super::filters::SetSave;
 use super::*;
 use std::io::Write;
 
@@ -57,7 +58,7 @@ fn add_filter_copies_the_current_find_text_and_case_setting() {
         draft.case_sensitive = !case;
         assert_eq!(app.query, query);
         assert_eq!(app.case, case);
-        assert!(app.filters.is_empty());
+        assert!(app.filters.rows.is_empty());
     }
 }
 
@@ -121,6 +122,181 @@ fn regex_find_shows_errors_and_recovers_in_literal_mode() {
     app.finish_search(result);
     assert!(app.search_error.is_none());
     assert_eq!(app.search.as_ref().unwrap().current(), Some((2, 0)));
+}
+
+#[test]
+fn sets_toggle_independently_and_restore_individual_choices() {
+    let mut app = Viewer::default();
+    let mut disabled = Filter::new("disabled");
+    disabled.enabled = false;
+    app.settings
+        .sets
+        .insert("Web".into(), vec![Filter::new("error"), disabled]);
+    app.settings
+        .sets
+        .insert("Disk".into(), vec![Filter::new("io")]);
+    app.apply_rules(vec![Filter::new("local")]);
+    app.toggle_set("Web");
+    app.toggle_set("Disk");
+    assert_eq!(
+        app.rules
+            .matching("local error io disabled")
+            .collect::<Vec<_>>(),
+        [0, 1, 3]
+    );
+    app.move_rule(1, 4);
+    assert!(app.filters.rows[3].sets.contains("Web"));
+    app.toggle_set("Web");
+    assert_eq!(
+        app.rules
+            .matching("local error io disabled")
+            .collect::<Vec<_>>(),
+        [0, 2]
+    );
+    app.toggle_set("Web");
+    assert_eq!(app.filters.rows.len(), 4);
+    assert_eq!(
+        app.rules
+            .matching("local error io disabled")
+            .collect::<Vec<_>>(),
+        [0, 2, 3]
+    );
+}
+
+#[test]
+fn canceled_set_scan_restores_the_last_completed_selection() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    writeln!(file, "error").unwrap();
+    let mut app = Viewer::default();
+    app.finish_load(Log::open(file.path()));
+    app.settings
+        .sets
+        .insert("Web".into(), vec![Filter::new("error")]);
+    app.toggle_set("Web");
+    app.cancel_filter();
+    assert!(app.filters.rows.is_empty());
+    assert!(!app.filters.enabled_sets.contains("Web"));
+    app.toggle_set("Web");
+    let result = app.filter.wait().unwrap();
+    app.finish_filter(result);
+    assert_eq!(app.matches.lines, [1]);
+    assert!(app.filters.enabled_sets.contains("Web"));
+}
+
+#[test]
+fn saves_only_checked_filters_and_updates_only_the_chosen_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let mut app = Viewer {
+        settings_path: Some(path.clone()),
+        ..Viewer::default()
+    };
+    let mut unchecked = Filter::new("unchecked");
+    unchecked.enabled = false;
+    app.apply_rules(vec![Filter::new("CPU"), unchecked]);
+    app.save_set("Web", SetSave::Checked);
+    assert_eq!(app.settings.sets["Web"], [Filter::new("CPU")]);
+    assert!(app.filters.rows[0].sets.contains("Web"));
+    assert!(app.filters.rows[1].sets.is_empty());
+    let mut filters = app.filters.clone();
+    filters.rows.push(Filter::new("extra").into());
+    app.apply_rules(filters);
+    app.save_set("All", SetSave::Checked);
+    app.toggle_set("Web");
+    assert_eq!(app.rules.matching("CPU").next(), Some(0));
+    app.toggle_set("Web");
+    let mut filters = app.filters.clone();
+    filters.rows[0].rule.pattern = "Disk".into();
+    app.apply_rules(filters);
+    assert_eq!(
+        Settings::load(&path).unwrap().sets["Web"],
+        [Filter::new("CPU")]
+    );
+    app.save_set("Web", SetSave::Update);
+    let saved = Settings::load(&path).unwrap();
+    assert_eq!(saved.sets["Web"], [Filter::new("Disk")]);
+    assert_eq!(
+        saved.sets["All"],
+        [Filter::new("CPU"), Filter::new("extra")]
+    );
+    app.settings_path = Some(dir.path().to_owned());
+    app.save_set("All", SetSave::Update);
+    assert_eq!(app.settings.sets["All"], saved.sets["All"]);
+    assert!(app.message.contains("Could not save"));
+}
+
+#[test]
+fn export_names_use_the_set_name_and_keep_paths_out_of_the_filename() {
+    assert_eq!(filters::export_name(Some("Web")), "Web-set.json");
+    assert_eq!(filters::export_name(Some("A/B: C")), "A_B_ C-set.json");
+    assert_eq!(filters::export_name(None), "log-lens-filters.json");
+}
+
+#[test]
+fn member_labels_and_update_are_shown_after_an_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = Viewer {
+        sidebar: true,
+        settings_path: Some(dir.path().join("settings.json")),
+        ..Viewer::default()
+    };
+    app.settings
+        .sets
+        .insert("Web".into(), vec![Filter::new("error")]);
+    let ctx = egui::Context::default();
+    let draw = |app: &mut Viewer, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1000., 640.))),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+        output.textures_delta.clear();
+        output
+    };
+    let click = |app: &mut Viewer, pos| {
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            pressed,
+            button: egui::PointerButton::Primary,
+            modifiers: egui::Modifiers::NONE,
+        };
+        draw(app, vec![egui::Event::PointerMoved(pos), button(true)]);
+        draw(app, vec![button(false)]);
+    };
+    let output = draw(&mut app, vec![]);
+    let name = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == "Web" => {
+                Some(text.pos + text.galley.size() / 2.)
+            }
+            _ => None,
+        })
+        .unwrap();
+    click(&mut app, pos2(23., name.y));
+    assert!(app.filters.enabled_sets.contains("Web"));
+    let mut filters = app.filters.clone();
+    filters.rows[0].rule.pattern = "retry".into();
+    app.apply_rules(filters);
+    let output = draw(&mut app, vec![]);
+    let labels: Vec<_> = output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) => Some((
+                text.galley.job.text.as_str(),
+                text.pos + text.galley.size() / 2.,
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(labels.iter().filter(|(text, _)| *text == "Web").count(), 2);
+    let update = labels.iter().find(|(text, _)| *text == "Update").unwrap().1;
+    assert_eq!(app.settings.sets["Web"], [Filter::new("error")]);
+    click(&mut app, update);
+    assert_eq!(app.settings.sets["Web"], [Filter::new("retry")]);
 }
 
 #[test]
@@ -329,6 +505,7 @@ fn importing_conflicting_names_waits_for_confirmation() {
         .sets
         .insert("Web".into(), vec![Filter::new("old")]);
     app.apply_rules(vec![Filter::new("active")]);
+    app.toggle_set("Web");
     app.import_file(&path);
     assert!(app.pending_import.is_some());
     app.pending_import = None;
@@ -337,7 +514,10 @@ fn importing_conflicting_names_waits_for_confirmation() {
     app.import_file(&path);
     app.confirm_import();
     assert_eq!(app.settings.sets, source.sets);
-    assert_eq!(app.filters[0].pattern, "active");
+    assert_eq!(app.filters.rows[0].rule.pattern, "active");
+    assert_eq!(app.filters.rows[1].rule.pattern, "old");
+    assert!(app.filters.rows[1].sets.is_empty());
+    assert!(!app.filters.enabled_sets.contains("Web"));
 }
 
 #[test]
@@ -573,7 +753,7 @@ fn hidden_jump_opens_all_without_removing_the_filters() {
     app.jump(3);
     assert_eq!(app.selected, 3);
     assert_eq!(app.view, View::All);
-    assert_eq!(app.filters.len(), 1);
+    assert_eq!(app.filters.rows.len(), 1);
     app.toggle_bookmark(3);
     app.toggle_bookmark(1);
     assert_eq!(app.bookmarks.iter().copied().collect::<Vec<_>>(), [1, 3]);
@@ -601,11 +781,11 @@ fn invalid_edit_and_cancellation_keep_the_previous_rules() {
     let mut broken = Filter::new("[");
     broken.regex = true;
     app.apply_rules(vec![broken]);
-    assert_eq!(app.filters[0].pattern, "error");
+    assert_eq!(app.filters.rows[0].rule.pattern, "error");
     app.apply_rules(vec![Filter::new("fail")]);
     app.cancel_filter();
     assert_eq!(app.matches.lines, [1]);
-    assert_eq!(app.filters[0].pattern, "error");
+    assert_eq!(app.filters.rows[0].rule.pattern, "error");
     app.apply_rules(vec![Filter::new("error")]);
     app.apply_rules(vec![Filter::new("fail")]);
     let result = app.filter.wait().unwrap();
@@ -710,7 +890,7 @@ fn large_log() {
     app.cancel_filter();
     frame(&mut app);
     assert_eq!(app.rows.last().unwrap().0, LINES);
-    assert!(app.filters.is_empty());
+    assert!(app.filters.rows.is_empty());
     println!("Final row visible, canceled scan preserved the view");
 }
 
@@ -762,7 +942,7 @@ fn filter_actions_fit_beside_a_long_pattern_and_target_the_correct_rule() {
     assert_eq!(app.draft, Some((Some(1), long)));
     click(&mut app, 196.);
     assert!(app.draft.is_none());
-    assert_eq!(app.filters, [Filter::new("CPU")]);
+    assert_eq!(app.filters.rows[0].rule, Filter::new("CPU"));
 }
 
 #[test]
@@ -775,7 +955,7 @@ fn dragging_the_handle_reorders_only_on_a_valid_drop() {
         ["one", "two", "three"]
             .into_iter()
             .map(Filter::new)
-            .collect(),
+            .collect::<Vec<_>>(),
     );
     let ctx = egui::Context::default();
     let mut draw = |events: Vec<egui::Event>| {
@@ -815,8 +995,9 @@ fn dragging_the_handle_reorders_only_on_a_valid_drop() {
     draw(vec![button(end, false)]);
     assert_eq!(
         app.filters
+            .rows
             .iter()
-            .map(|f| f.pattern.as_str())
+            .map(|f| f.rule.pattern.as_str())
             .collect::<Vec<_>>(),
         ["two", "three", "one"]
     );
@@ -832,15 +1013,16 @@ fn drag_moves_a_rule_without_rescanning_or_swapping_neighbors() {
         ["alpha", "beta", "gamma"]
             .into_iter()
             .map(Filter::new)
-            .collect(),
+            .collect::<Vec<_>>(),
     );
     let result = app.filter.wait().unwrap();
     app.finish_filter(result);
     app.move_rule(0, 3);
     assert_eq!(
         app.filters
+            .rows
             .iter()
-            .map(|f| f.pattern.as_str())
+            .map(|f| f.rule.pattern.as_str())
             .collect::<Vec<_>>(),
         ["beta", "gamma", "alpha"]
     );
@@ -849,7 +1031,7 @@ fn drag_moves_a_rule_without_rescanning_or_swapping_neighbors() {
     assert!(app.filter.progress().is_none());
     app.move_rule(2, 0);
     app.move_rule(0, 1);
-    assert_eq!(app.filters[0].pattern, "alpha");
+    assert_eq!(app.filters.rows[0].rule.pattern, "alpha");
 }
 
 #[test]

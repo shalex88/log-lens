@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 mod filters;
+use filters::FilterList;
 mod navigation;
 #[cfg(test)]
 mod tests;
@@ -48,8 +49,8 @@ pub struct Viewer {
     log: Option<Arc<Log>>,
     load: Job<Log>,
     filter: Job<(Rules, FilterMatches)>,
-    filters: Vec<Filter>,
-    pending: Option<Vec<Filter>>,
+    filters: FilterList,
+    pending: Option<FilterList>,
     rules: Rules,
     matches: FilterMatches,
     view: View,
@@ -137,7 +138,7 @@ impl Viewer {
                 self.matches = FilterMatches::default();
                 self.view = View::All;
                 self.rebuild_view();
-                if !self.filters.is_empty() {
+                if !self.filters.rows.is_empty() {
                     self.apply_rules(self.filters.clone());
                 }
                 self.rows.clear();
@@ -319,7 +320,7 @@ impl Viewer {
                 painter.rect_filled(
                     Rect::from_min_size(pos2(track.left() + 1., y), vec2(TRACK - 2., 2.)),
                     0.,
-                    accent(self.filters[rule].color),
+                    accent(self.filters.rows[rule].rule.color),
                 );
             }
         }
@@ -363,7 +364,7 @@ impl Viewer {
                     .rules
                     .matching(text)
                     .next()
-                    .map(|first| accent(self.filters[first].color));
+                    .map(|first| accent(self.filters.rows[first].rule.color));
                 let foreground = fill.map_or(ink, contrast);
                 let galley = if let Some(search) = &self.search {
                     let job = highlight_line(search, *number, text, &font, foreground);
@@ -485,7 +486,7 @@ impl Viewer {
                 let labels = self
                     .rules
                     .matching(text)
-                    .map(|index| self.filters[index].label())
+                    .map(|index| self.filters.rows[index].rule.label())
                     .collect::<Vec<_>>()
                     .join(", ");
                 response.on_hover_text(labels);

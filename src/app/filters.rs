@@ -1,5 +1,13 @@
 use super::*;
 
+pub(super) fn export_name(name: Option<&str>) -> String {
+    let Some(name) = name else {
+        return "log-lens-filters.json".into();
+    };
+    let safe = name.replace(|c: char| c.is_control() || r#"\/:*?"<>|"#.contains(c), "_");
+    format!("{safe}-set.json")
+}
+
 fn action_button(
     ui: &mut Ui,
     label: &str,
@@ -101,9 +109,121 @@ const COLORS: [[u8; 3]; 5] = [
     [178, 112, 223],
 ];
 
+#[derive(Clone)]
+pub(super) struct FilterRow {
+    pub(super) rule: Filter,
+    pub(super) sets: BTreeSet<String>,
+}
+
+impl From<Filter> for FilterRow {
+    fn from(rule: Filter) -> Self {
+        Self {
+            rule,
+            sets: BTreeSet::new(),
+        }
+    }
+}
+
+impl FilterRow {
+    fn available(&self, enabled_sets: &BTreeSet<String>) -> bool {
+        self.sets.is_empty() || !self.sets.is_disjoint(enabled_sets)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum SetSave {
+    Checked,
+    Update,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct FilterList {
+    pub(super) rows: Vec<FilterRow>,
+    pub(super) enabled_sets: BTreeSet<String>,
+}
+
+impl From<Vec<Filter>> for FilterList {
+    fn from(filters: Vec<Filter>) -> Self {
+        Self {
+            rows: filters.into_iter().map(FilterRow::from).collect(),
+            ..Self::default()
+        }
+    }
+}
+
+impl FilterList {
+    fn compile(&self) -> Result<Rules, String> {
+        let rules: Vec<_> = self
+            .rows
+            .iter()
+            .map(|row| {
+                let mut rule = row.rule.clone();
+                rule.enabled &= row.available(&self.enabled_sets);
+                rule
+            })
+            .collect();
+        Rules::compile(&rules)
+    }
+
+    fn enable_set(&mut self, name: &str, saved: &[Filter]) {
+        if !self.rows.iter().any(|row| row.sets.contains(name)) {
+            self.rows
+                .extend(saved.iter().cloned().map(|rule| FilterRow {
+                    rule,
+                    sets: BTreeSet::from([name.to_owned()]),
+                }));
+        }
+        self.enabled_sets.insert(name.to_owned());
+    }
+
+    fn detach_set(&mut self, name: &str) -> bool {
+        let mut changed = false;
+        for row in &mut self.rows {
+            let available = row.available(&self.enabled_sets);
+            if !row.sets.remove(name) {
+                continue;
+            }
+            if row.sets.is_empty() {
+                row.rule.enabled &= available;
+            } else if available && row.rule.enabled && !row.available(&self.enabled_sets) {
+                changed = true;
+            }
+        }
+        self.enabled_sets.remove(name);
+        changed
+    }
+
+    fn checked(&self, row: &FilterRow) -> bool {
+        row.rule.enabled && row.available(&self.enabled_sets)
+    }
+
+    fn changed_set(&self, name: &str, saved: &[Filter]) -> bool {
+        self.rows
+            .iter()
+            .filter(|row| row.sets.contains(name))
+            .map(|row| &row.rule)
+            .ne(saved.iter())
+    }
+}
+
 impl Viewer {
-    pub(super) fn apply_rules(&mut self, filters: Vec<Filter>) {
-        let rules = match Rules::compile(&filters) {
+    pub(super) fn toggle_set(&mut self, name: &str) {
+        let mut filters = self.pending.as_ref().unwrap_or(&self.filters).clone();
+        if !filters.enabled_sets.remove(name) {
+            filters.enable_set(name, &self.settings.sets[name]);
+        }
+        self.apply_rules(filters);
+    }
+
+    fn load_set(&mut self, name: &str) {
+        let mut filters = FilterList::default();
+        filters.enable_set(name, &self.settings.sets[name]);
+        self.apply_rules(filters);
+    }
+
+    pub(super) fn apply_rules(&mut self, filters: impl Into<FilterList>) {
+        let filters = filters.into();
+        let rules = match filters.compile() {
             Ok(rules) => rules,
             Err(error) => {
                 self.message = error;
@@ -190,18 +310,22 @@ impl Viewer {
 
     pub(super) fn move_rule(&mut self, from: usize, slot: usize) {
         let mut filters = self.pending.as_ref().unwrap_or(&self.filters).clone();
-        if from >= filters.len() || slot > filters.len() || slot == from || slot == from + 1 {
+        if from >= filters.rows.len()
+            || slot > filters.rows.len()
+            || slot == from
+            || slot == from + 1
+        {
             return;
         }
-        let rule = filters.remove(from);
+        let rule = filters.rows.remove(from);
         let to = slot - usize::from(slot > from);
-        filters.insert(to, rule);
+        filters.rows.insert(to, rule);
         self.draft = None;
         if self.pending.is_some() {
             self.apply_rules(filters);
         } else {
             // A pure reorder affects priority, never membership in the current view.
-            match Rules::compile(&filters) {
+            match filters.compile() {
                 Ok(rules) => {
                     self.filters = filters;
                     self.rules = rules;
@@ -241,12 +365,12 @@ impl Viewer {
             ui.add_space(8.);
             if ui.button("+ Add").clicked() {
                 let mut draft = self.search_pattern();
-                draft.color = COLORS[filters.len() % COLORS.len()];
+                draft.color = COLORS[filters.rows.len() % COLORS.len()];
                 self.draft = Some((None, draft));
             }
         });
         ui.separator();
-        if filters.is_empty() && self.draft.is_none() {
+        if filters.rows.is_empty() && self.draft.is_none() {
             ui.label("Add a text or regex filter to highlight or hide matching lines.");
         }
         let available = ui.available_width();
@@ -255,12 +379,21 @@ impl Viewer {
             .show(ui, |ui| {
                 let mut remove = None;
                 let mut reorder = None;
-                let mut cards = Vec::with_capacity(filters.len());
-                for (index, rule) in filters.iter_mut().enumerate() {
+                let mut cards = Vec::with_capacity(filters.rows.len());
+                for (index, row) in filters.rows.iter_mut().enumerate() {
+                    let available = row.available(&filters.enabled_sets);
+                    let rule = &mut row.rule;
                     let card = ui.push_id(index, |ui| {
                         ui.horizontal(|ui| {
                             drag_handle(ui, index);
-                            changed |= ui.checkbox(&mut rule.enabled, "").changed();
+                            let mut checked = available && rule.enabled;
+                            if ui
+                                .add_enabled(available, egui::Checkbox::new(&mut checked, ""))
+                                .changed()
+                            {
+                                rule.enabled = checked;
+                                changed = true;
+                            }
                             if rule.hide {
                                 ui.strong("Hide");
                             } else {
@@ -276,6 +409,14 @@ impl Viewer {
                             ui.small(if rule.regex { "Regex" } else { "Text" });
                             if rule.case_sensitive {
                                 ui.small("Aa");
+                            }
+                            if !row.sets.is_empty() {
+                                let names = row.sets.iter().cloned().collect::<Vec<_>>().join(", ");
+                                ui.add(
+                                    egui::Label::new(egui::RichText::new(&names).small())
+                                        .truncate(),
+                                )
+                                .on_hover_text(names);
                             }
                         });
                         ui.separator();
@@ -297,7 +438,12 @@ impl Viewer {
                     }
                 }
                 if let Some(index) = remove {
-                    filters.remove(index);
+                    let removed = filters.rows.remove(index);
+                    for name in removed.sets {
+                        if !filters.rows.iter().any(|row| row.sets.contains(&name)) {
+                            filters.enabled_sets.remove(&name);
+                        }
+                    }
                     changed = true;
                 }
                 if let Some((from, slot)) = reorder {
@@ -312,6 +458,8 @@ impl Viewer {
                 ui.add_space(12.);
                 ui.strong("Saved sets");
                 self.transfer_controls(ui);
+                let can_save =
+                    self.pending.is_none() && filters.rows.iter().any(|row| filters.checked(row));
                 ui.horizontal(|ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.set_name)
@@ -320,7 +468,7 @@ impl Viewer {
                     );
                     if ui
                         .add_enabled(
-                            !self.set_name.trim().is_empty() && !filters.is_empty(),
+                            !self.set_name.trim().is_empty() && can_save,
                             egui::Button::new("Save"),
                         )
                         .clicked()
@@ -329,15 +477,18 @@ impl Viewer {
                         if self.settings.sets.contains_key(&name) {
                             self.overwrite = Some(name);
                         } else {
-                            self.save_set(name, filters.clone());
+                            self.save_set(&name, SetSave::Checked);
                         }
                     }
                 });
                 if let Some(name) = self.overwrite.clone() {
                     ui.label(format!("Replace {name}?"));
                     ui.horizontal(|ui| {
-                        if ui.button("Replace").clicked() {
-                            self.save_set(name, filters.clone());
+                        if ui
+                            .add_enabled(can_save, egui::Button::new("Replace"))
+                            .clicked()
+                        {
+                            self.save_set(&name, SetSave::Checked);
                         }
                         if ui.button("Cancel").clicked() {
                             self.overwrite = None;
@@ -346,26 +497,66 @@ impl Viewer {
                 }
                 let names: Vec<_> = self.settings.sets.keys().cloned().collect();
                 for name in names {
-                    ui.horizontal(|ui| {
-                        let width = (available - 130.).max(36.);
-                        if ui
-                            .add_sized([width, 24.], egui::Button::new(&name).truncate())
-                            .on_hover_text(&name)
-                            .clicked()
-                        {
-                            self.draft = None;
-                            self.apply_rules(self.settings.sets[&name].clone());
-                        }
-                        if ui.small_button("Export").clicked() {
-                            self.export_file(Some(&name));
-                        }
-                        if ui.small_button("Delete").clicked() {
-                            self.settings.sets.remove(&name);
-                            self.save_settings();
-                        }
-                    });
+                    self.set_controls(ui, &name);
                 }
             });
+    }
+
+    fn set_controls(&mut self, ui: &mut Ui, name: &str) {
+        let filters = self.pending.as_ref().unwrap_or(&self.filters);
+        let mut enabled = filters.enabled_sets.contains(name);
+        let changed = filters.rows.iter().any(|row| row.sets.contains(name))
+            && filters.changed_set(name, &self.settings.sets[name]);
+        let can_update = enabled
+            && self.pending.is_none()
+            && filters
+                .rows
+                .iter()
+                .any(|row| row.sets.contains(name) && filters.checked(row));
+        ui.push_id(name, |ui| {
+            ui.horizontal(|ui| {
+                if ui
+                    .checkbox(&mut enabled, "")
+                    .on_hover_text(format!("Enable or disable {name}"))
+                    .changed()
+                {
+                    self.toggle_set(name);
+                }
+                let width = (ui.available_width() - 130.).max(36.);
+                if ui
+                    .add_sized([width, 24.], egui::Button::new(name).truncate())
+                    .on_hover_text(format!("Load only {name}"))
+                    .clicked()
+                {
+                    self.load_set(name);
+                }
+                if ui.small_button("Export").clicked() {
+                    self.export_file(Some(name));
+                }
+                if ui.small_button("Delete").clicked() && self.persist_set(name, None) {
+                    self.detach_set(name);
+                }
+            });
+            if changed
+                && ui
+                    .add_enabled(can_update, egui::Button::new("Update").small())
+                    .on_hover_text(format!("Save checked members of {name}"))
+                    .clicked()
+            {
+                self.save_set(name, SetSave::Update);
+            }
+        });
+    }
+
+    fn detach_set(&mut self, name: &str) {
+        let mut changed = self.filters.detach_set(name);
+        if let Some(pending) = &mut self.pending {
+            changed |= pending.detach_set(name);
+        }
+        self.draft = None;
+        if changed {
+            self.apply_rules(self.pending.as_ref().unwrap_or(&self.filters).clone());
+        }
     }
 
     fn transfer_controls(&mut self, ui: &mut Ui) {
@@ -420,12 +611,22 @@ impl Viewer {
             return;
         };
         let count = incoming.names().count();
+        let conflicts: Vec<_> = incoming
+            .conflicts(&self.settings)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
         let Some(path) = &self.settings_path else {
             self.message = "Settings directory unavailable".into();
             return;
         };
         self.message = match self.settings.import_sets(incoming, path) {
-            Ok(()) => format!("Imported {count} filter set(s)"),
+            Ok(()) => {
+                for name in conflicts {
+                    self.detach_set(&name);
+                }
+                format!("Imported {count} filter set(s)")
+            }
             Err(error) => format!("Import failed: {error}"),
         };
     }
@@ -433,7 +634,7 @@ impl Viewer {
     fn export_file(&mut self, name: Option<&str>) {
         let Some(path) = rfd::FileDialog::new()
             .add_filter("Filter sets", &["json"])
-            .set_file_name("log-lens-filters.json")
+            .set_file_name(export_name(name))
             .save_file()
         else {
             return;
@@ -456,14 +657,59 @@ impl Viewer {
         };
     }
 
-    fn save_set(&mut self, name: String, filters: Vec<Filter>) {
-        self.settings.sets.insert(name, filters);
-        self.overwrite = None;
-        self.set_name.clear();
-        self.save_settings();
+    fn persist_set(&mut self, name: &str, rules: Option<Vec<Filter>>) -> bool {
+        let Some(path) = &self.settings_path else {
+            self.message = "Settings directory unavailable".into();
+            return false;
+        };
+        let previous = match rules {
+            Some(rules) => self.settings.sets.insert(name.to_owned(), rules),
+            None => self.settings.sets.remove(name),
+        };
+        if let Err(error) = self.settings.save(path) {
+            if let Some(previous) = previous {
+                self.settings.sets.insert(name.to_owned(), previous);
+            } else {
+                self.settings.sets.remove(name);
+            }
+            self.message = format!("Could not save settings: {error}");
+            return false;
+        }
+        true
     }
 
-    fn editor(&mut self, ui: &mut Ui, filters: &mut Vec<Filter>) {
+    pub(super) fn save_set(&mut self, name: &str, mode: SetSave) {
+        if self.pending.is_some() {
+            return;
+        }
+        let mut next = self.filters.clone();
+        next.detach_set(name);
+        let mut saved = Vec::new();
+        for (row, original) in next.rows.iter_mut().zip(&self.filters.rows) {
+            if self.filters.checked(original)
+                && (mode == SetSave::Checked || original.sets.contains(name))
+            {
+                row.sets.insert(name.to_owned());
+                saved.push(row.rule.clone());
+            }
+        }
+        if saved.is_empty() {
+            self.message = "Check at least one filter to save this set".into();
+            return;
+        }
+        next.enabled_sets.insert(name.to_owned());
+        if !self.persist_set(name, Some(saved)) {
+            return;
+        }
+        self.filters = next;
+        if mode == SetSave::Checked {
+            self.overwrite = None;
+            self.set_name.clear();
+        }
+        self.message = format!("Saved {name}");
+    }
+
+    fn editor(&mut self, ui: &mut Ui, filters: &mut FilterList) {
         let Some((index, mut draft)) = self.draft.take() else {
             return;
         };
@@ -496,9 +742,9 @@ impl Viewer {
                 .clicked()
             {
                 if let Some(index) = index {
-                    filters[index] = draft.clone();
+                    filters.rows[index].rule = draft.clone();
                 } else {
-                    filters.push(draft.clone());
+                    filters.rows.push(draft.clone().into());
                 }
                 self.apply_rules(filters.clone());
                 keep = false;

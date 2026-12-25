@@ -76,7 +76,7 @@ The viewer SHALL indicate progress on long scans and let the user cancel them. O
 - **THEN** the previous scan cannot overwrite the newer results even if it finishes last
 
 ### Requirement: Reuse named filter sets
-The viewer SHALL save, load and delete named sets locally across sessions. A set SHALL preserve rule order, patterns, modes, case settings, enabled states, hide settings and colors. Loading SHALL replace the active rules after validation. Overwriting a saved name SHALL require confirmation.
+The viewer SHALL save, load and delete named sets locally. Saving SHALL include only checked filters in their current order and preserve their options and colors. The viewer SHALL show set names on member rows and provide a checkbox per saved set. Selecting the name SHALL load that set alone. Replacing a saved name SHALL require explicit confirmation.
 
 #### Scenario: Apply a set to another log
 - **WHEN** the user saves a set, restarts the app and loads it on a different log
@@ -86,8 +86,28 @@ The viewer SHALL save, load and delete named sets locally across sessions. A set
 - **WHEN** the user loads an unreadable set or a set containing an invalid rule
 - **THEN** the app reports the error and retains the current rules and results
 
+#### Scenario: Save a selection
+- **WHEN** the user saves a named set with checked and unchecked filters
+- **THEN** only checked filters become members and show the new name
+- **AND** Save is unavailable when no filter is checked
+
+#### Scenario: Toggle a set
+- **WHEN** the user checks a saved set
+- **THEN** its filters become available alongside other sets and standalone filters
+- **AND** unchecking it suspends its members while preserving their individual choices for reactivation
+- **AND** shared filters remain eligible through other enabled sets
+
+#### Scenario: Update a set
+- **WHEN** the user applies an edit to a member
+- **THEN** the viewer offers Update for that set without changing the stored definition
+- **AND** choosing Update saves only its checked members in their current order
+
+#### Scenario: Cancel a scan
+- **WHEN** a user cancels filtering after changing set activation or membership
+- **THEN** the last completed filters, set labels and checkbox states return
+
 ### Requirement: Exchange filter sets
-The viewer SHALL export one named filter set or all saved sets to a versioned JSON file and import them from a chosen file. Import SHALL validate the entire file before saving, retain unrelated sets and ask before replacing conflicting names. Export SHALL include only names and filter definitions.
+The viewer SHALL export one named filter set or all saved sets to a versioned JSON file and import them from a chosen file. Import SHALL validate the entire file before saving, retain unrelated sets and ask before replacing conflicting names. Export SHALL include only names and filter definitions. A single set export SHALL suggest the set name followed by `-set.json`, replacing characters invalid in filenames with underscores.
 
 #### Scenario: Transfer sets between installations
 - **WHEN** the user exports a set, imports it elsewhere and loads it
@@ -96,6 +116,10 @@ The viewer SHALL export one named filter set or all saved sets to a versioned JS
 #### Scenario: Invalid or conflicting import
 - **WHEN** a file contains an invalid rule or the user declines a replacement
 - **THEN** the saved sets and active rules remain intact
+
+#### Scenario: Default export filename
+- **WHEN** the user exports the set named Web
+- **THEN** the save dialog proposes `Web-set.json`
 
 ### Requirement: Filter positions beside the scrollbar
 The viewer SHALL show enabled filter matches beside the vertical scrollbar, including offscreen lines. Markers SHALL use the current view's row positions and the first matching filter's color. The viewer SHALL keep search markers independently visible.
