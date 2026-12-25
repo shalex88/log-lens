@@ -2,12 +2,26 @@ use log_lens::{Filter, Settings, Theme};
 use tempfile::tempdir;
 
 #[test]
+fn legacy_sets_default_to_highlighting() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("old.json");
+    std::fs::write(&path, r#"{"version":1,"sets":{"Web":[{"pattern":"error","regex":false,"case_sensitive":false,"enabled":true,"color":[0,0,0]}]}}"#).unwrap();
+    let old = log_lens::FilterSets::read(&path).unwrap();
+    let mut settings = Settings::default();
+    settings
+        .import_sets(old, &dir.path().join("settings.json"))
+        .unwrap();
+    assert!(!settings.sets["Web"][0].hide);
+}
+
+#[test]
 fn portable_sets_round_trip_without_private_settings() {
     let dir = tempdir().unwrap();
     let file = dir.path().join("sets.json");
     let mut settings = Settings::default();
     let mut regex = Filter::new("status=[45]..");
     regex.regex = true;
+    regex.hide = true;
     regex.enabled = false;
     regex.case_sensitive = true;
     regex.color = [12, 34, 56];

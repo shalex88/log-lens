@@ -23,7 +23,7 @@ The viewer SHALL support literal substring search with optional case sensitivity
 - **THEN** each hit is highlighted against the filter background and the selected hit is visually distinct
 
 ### Requirement: Jump to a source line
-The viewer SHALL let users enter an original line number and select that line. If the target is hidden, it SHALL switch to All while keeping filter settings. Invalid targets SHALL leave the view and selection intact.
+The viewer SHALL let users enter an original line number and select that line. If Matches or Context omits an otherwise visible target, it SHALL switch to All while keeping filter settings. An excluded target SHALL keep the current location and explain the exclusion. Invalid targets SHALL leave the view and selection intact.
 
 #### Scenario: Jump from Matches
 - **WHEN** the user enters a valid source line number hidden by Matches
@@ -32,6 +32,10 @@ The viewer SHALL let users enter an original line number and select that line. I
 #### Scenario: Out of range
 - **WHEN** the user enters 0 or a number above the line count
 - **THEN** the viewer identifies the valid range and preserves the current location
+
+#### Scenario: Jump to an excluded bookmark
+- **WHEN** a user jumps to a source line or bookmark excluded by a hiding filter
+- **THEN** the viewer explains that a filter hides the line and retains the current selection and view
 
 ### Requirement: Bookmark lines
 The viewer SHALL let users toggle a bookmark on a source line, list all bookmarks in source order and jump to any bookmark using the same visibility rules as a line jump. Bookmarks SHALL remain attached to their source lines across filter changes.

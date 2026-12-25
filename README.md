@@ -17,7 +17,7 @@ The executable is in `target/release` by default. The build matrix runs formatti
 
 ## Using the viewer
 
-Open a file with the picker, drop a single file onto the window or pass a path with `cargo run --locked -- test.log`. Click **+ Add** in Filters to start a rule with the current **Find in view** text and **Match case** setting. Edit the pattern or enable Regex before choosing Apply, then switch between All, Matches and Context. The first matching rule supplies the full line background. Drag the dotted handle beside a rule to change its priority. The same colors appear beside the vertical scrollbar, including for offscreen lines. Hover over the row for the full list of matching rules. Save a named set to reuse it with other files.
+Open a file with the picker, drop a single file onto the window or pass a path with `cargo run --locked -- test.log`. Click **+ Add** in Filters to start a rule with the current **Find in view** text and **Match case** setting. Edit the pattern or enable Regex before choosing Apply, then switch between All, Matches and Context. Check **Hide matching lines** to exclude a pattern from every view, including surrounding context and search. Hiding takes priority over highlighting. Disable the rule to restore the lines. The first matching highlight rule supplies the full line background. Drag the dotted handle beside a rule to change its priority. The same colors appear beside the vertical scrollbar, including for offscreen lines. Hover over the row for the full list of matching rules. Save a named set to reuse it with other files.
 
 Under Saved sets, choose Export beside a set or Export all to write a version 1 JSON file. Import validates every rule and asks before replacing existing names. These files contain filter definitions only.
 
@@ -33,15 +33,15 @@ Find in view highlights every occurrence in the current view. Yellow highlights 
 
 ## Verification
 
-The current release was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (36 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
+The current release was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (41 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
 
 | Capability | Result on both platforms |
 | --- | --- |
 | Log viewing | 464 sample lines. The generated 1 GiB file reached line 10,000,000. Canceling a scan preserved the view. |
-| Filtering | The case-insensitive error and fail rules yielded 16 distinct matches, including four overlaps. Two lines of context on each side gave 36 visible rows. |
+| Filtering | The case-insensitive error and fail rules yielded 16 distinct matches, including four overlaps. Two lines of context on each side gave 36 visible rows. Hiding case-sensitive CPU matches left 453 of 464 lines. |
 | Navigation | Four error hits, with separate checks for wrapping, jumping to hidden lines, bookmark restoration and changed files. |
 
-The sample kept its original SHA-256 hash. The large-file test measured 0.78 seconds to index and 91.6 MiB peak RSS on Linux, and 1.13 seconds and 139.9 MiB peak working set on Windows. These are single local runs of the release test harness with egui frames.
+The sample kept its original SHA-256 hash. The large-file test measured 0.75 seconds to index and 91.6 MiB peak RSS on Linux, and 0.83 seconds and 139.8 MiB peak working set on Windows. These are single local runs of the release test harness with egui frames.
 
 To repeat the acceptance checks, run the following from the project root. The first requires the supplied sample. The second creates a temporary 1 GiB log.
 
@@ -52,4 +52,4 @@ cargo test --release --locked --bin log-lens -- large_log --ignored --nocapture
 
 ## Development
 
-OpenSpec tracks the [initial viewer](openspec/changes/archive/2026-12-25-add-desktop-log-viewer/tasks.md), [filter and search improvements](openspec/changes/archive/2026-12-25-improve-filter-and-search-workflow/tasks.md), [filter markers](openspec/changes/archive/2026-12-25-show-filter-scrollbar-markers/tasks.md) and [search-to-filter copying](openspec/changes/archive/2026-12-25-prefill-filter-from-find/tasks.md). The optional local sample `test.log` is excluded from version control and packaging.
+OpenSpec tracks the [initial viewer](openspec/changes/archive/2026-12-25-add-desktop-log-viewer/tasks.md), [filter and search improvements](openspec/changes/archive/2026-12-25-improve-filter-and-search-workflow/tasks.md), [filter markers](openspec/changes/archive/2026-12-25-show-filter-scrollbar-markers/tasks.md), [search-to-filter copying](openspec/changes/archive/2026-12-25-prefill-filter-from-find/tasks.md) and [hiding lines](openspec/changes/archive/2026-12-25-hide-matching-lines/tasks.md). The optional local sample `test.log` is excluded from version control and packaging.

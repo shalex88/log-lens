@@ -33,7 +33,7 @@ The viewer SHALL let users add, edit, enable, disable, reorder by dragging and r
 - **THEN** the new filter starts with an empty pattern and the same Match case selection as Find in view
 
 ### Requirement: Identify matches
-A line SHALL match if any enabled filter matches it. The viewer SHALL paint the full width of each matching line with the first matching filter's background color in list order, keeping foreground text legible. It SHALL show the number of distinct matching lines and identify the matching rules by text as well as color.
+A line SHALL match if any enabled highlighting filter matches it and no enabled hiding filter matches it. The viewer SHALL paint the full width of each matching line with the first matching filter's background color in list order, keeping foreground text legible. It SHALL show the number of distinct matching lines and identify the matching rules by text as well as color.
 
 #### Scenario: Overlapping filters
 - **WHEN** two enabled rules match the same line
@@ -45,7 +45,7 @@ A line SHALL match if any enabled filter matches it. The viewer SHALL paint the 
 - **THEN** its background remains the filter color and a separate indicator identifies selection
 
 ### Requirement: Switch views
-The viewer SHALL offer All, Matches and Context modes. All SHALL show every line, Matches only matching lines and Context each match with a configurable number of lines before and after it. Context SHALL default to two lines on each side, merge overlapping ranges and clip them to file boundaries. All modes SHALL preserve source order and numbering.
+The viewer SHALL offer All, Matches and Context modes. All SHALL show every non-excluded line, Matches only matching lines and Context each match with a configurable number of lines before and after it. Context SHALL default to two lines on each side, merge overlapping ranges and clip them to file boundaries. All modes SHALL preserve source order and numbering. With only hiding filters enabled the viewer SHALL use All.
 
 #### Scenario: Overlapping context near the start
 - **WHEN** lines 1 and 3 match in a ten-line file and the user selects Context with two lines on each side
@@ -67,7 +67,7 @@ The viewer SHALL indicate progress on long scans and let the user cancel them. O
 - **THEN** the previous scan cannot overwrite the newer results even if it finishes last
 
 ### Requirement: Reuse named filter sets
-The viewer SHALL save, load and delete named sets locally across sessions. A set SHALL preserve rule order, patterns, modes, case settings, enabled states and colors. Loading SHALL replace the active rules after validation. Overwriting a saved name SHALL require confirmation.
+The viewer SHALL save, load and delete named sets locally across sessions. A set SHALL preserve rule order, patterns, modes, case settings, enabled states, hide settings and colors. Loading SHALL replace the active rules after validation. Overwriting a saved name SHALL require confirmation.
 
 #### Scenario: Apply a set to another log
 - **WHEN** the user saves a set, restarts the app and loads it on a different log
@@ -104,3 +104,19 @@ The viewer SHALL show enabled filter matches beside the vertical scrollbar, incl
 - **WHEN** the user searches for a term on a filtered line
 - **THEN** the filter color and search hit both appear beside the scrollbar
 - **AND** clearing the query removes only the search markers
+
+### Requirement: Hide matching lines
+Each filter SHALL offer a Hide matching lines option for literal and regex patterns. An enabled hiding filter SHALL exclude its matches from every view, including context, search, counts of highlighted matches and scrollbar markers. Hiding SHALL take precedence regardless of rule order. New and legacy filters SHALL default to highlighting.
+
+#### Scenario: Exclude noisy lines
+- **WHEN** a user enables a hiding filter for `debug` and a highlighting filter for `error`
+- **THEN** a line containing both terms is excluded even if the highlighting rule is first
+- **AND** disabling the hiding filter restores the line
+
+#### Scenario: Context around a match
+- **WHEN** a hidden line falls between two displayed lines in Context
+- **THEN** the viewer omits it and preserves the original numbers of the surrounding lines
+
+#### Scenario: Transfer a hiding rule
+- **WHEN** a saved set containing a hiding rule is exported and imported
+- **THEN** loading the set applies the same exclusions

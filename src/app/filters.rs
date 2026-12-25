@@ -79,7 +79,7 @@ impl Viewer {
                 self.rules = rules;
                 self.filters = filters;
                 self.matches = matches;
-                if self.rules.is_empty() {
+                if !self.rules.has_highlights() {
                     self.view = View::All;
                 }
                 self.rebuild_view();
@@ -90,7 +90,7 @@ impl Viewer {
 
     pub(super) fn rebuild_view(&mut self) {
         let total = self.log.as_ref().map_or(0, |log| log.len());
-        self.projection = Projection::new(total, &self.matches.lines, self.view);
+        self.projection = self.matches.projection(total, self.view);
         if self.projection.row(self.selected).is_none() {
             self.selected = self.projection.source(0).unwrap_or(0);
         }
@@ -101,7 +101,7 @@ impl Viewer {
 
     pub(super) fn view_controls(&mut self, ui: &mut Ui) {
         let previous = self.view;
-        ui.add_enabled_ui(!self.rules.is_empty(), |ui| {
+        ui.add_enabled_ui(self.rules.has_highlights(), |ui| {
             ui.selectable_value(&mut self.view, View::All, "All");
             ui.selectable_value(&mut self.view, View::Matches, "Matches");
             let mut context = matches!(self.view, View::Context { .. });
@@ -165,7 +165,7 @@ impl Viewer {
         });
         ui.separator();
         if filters.is_empty() && self.draft.is_none() {
-            ui.label("Add a text or regex filter to highlight matching lines.");
+            ui.label("Add a text or regex filter to highlight or hide matching lines.");
         }
         let available = ui.available_width();
         egui::ScrollArea::vertical()
@@ -179,9 +179,13 @@ impl Viewer {
                         ui.horizontal(|ui| {
                             drag_handle(ui, index);
                             changed |= ui.checkbox(&mut rule.enabled, "").changed();
-                            let color = accent(rule.color);
-                            let (_, swatch) = ui.allocate_space(vec2(12., 12.));
-                            ui.painter().rect_filled(swatch, 3., color);
+                            if rule.hide {
+                                ui.strong("Hide");
+                            } else {
+                                let color = accent(rule.color);
+                                let (_, swatch) = ui.allocate_space(vec2(12., 12.));
+                                ui.painter().rect_filled(swatch, 3., color);
+                            }
                             let label = ui.add(
                                 egui::Button::new(&rule.pattern)
                                     .truncate()
@@ -404,10 +408,13 @@ impl Viewer {
             ui.checkbox(&mut draft.regex, "Regex");
             ui.checkbox(&mut draft.case_sensitive, "Match case");
         });
-        ui.horizontal(|ui| {
-            ui.label("Color");
-            ui.color_edit_button_srgb(&mut draft.color);
-        });
+        ui.checkbox(&mut draft.hide, "Hide matching lines");
+        if !draft.hide {
+            ui.horizontal(|ui| {
+                ui.label("Color");
+                ui.color_edit_button_srgb(&mut draft.color);
+            });
+        }
         let error = draft.compile().err();
         if let Some(error) = &error {
             ui.colored_label(ui.visuals().error_fg_color, error);

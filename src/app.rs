@@ -253,6 +253,10 @@ impl Viewer {
                 ui.label("This file is empty.");
                 return;
             }
+            if self.projection.is_empty() && self.view == View::All {
+                ui.label("All lines are hidden. Disable a hiding filter to show them.");
+                return;
+            }
             if self.projection.is_empty() {
                 ui.label("No matching lines");
                 if ui.button("Show all lines").clicked() {

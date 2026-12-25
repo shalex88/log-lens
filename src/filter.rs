@@ -9,6 +9,8 @@ pub struct Filter {
     pub regex: bool,
     pub case_sensitive: bool,
     pub enabled: bool,
+    #[serde(default)]
+    pub hide: bool,
     pub color: [u8; 3],
 }
 
@@ -19,6 +21,7 @@ impl Filter {
             regex: false,
             case_sensitive: false,
             enabled: true,
+            hide: false,
             color: [40, 165, 155],
         }
     }
@@ -42,29 +45,47 @@ impl Filter {
 #[derive(Default)]
 pub struct Rules {
     active: Vec<(usize, Regex)>,
+    exclusions: Vec<Regex>,
     rule_count: usize,
 }
 
 impl Rules {
     pub fn compile(filters: &[Filter]) -> Result<Self, String> {
         let mut active = Vec::new();
+        let mut exclusions = Vec::new();
         for (index, rule) in filters.iter().enumerate() {
             let regex = rule.compile()?;
-            if rule.enabled {
+            if rule.enabled && rule.hide {
+                exclusions.push(regex);
+            } else if rule.enabled {
                 active.push((index, regex));
             }
         }
         Ok(Self {
             active,
+            exclusions,
             rule_count: filters.len(),
         })
     }
 
     pub fn is_empty(&self) -> bool {
-        self.active.is_empty()
+        self.active.is_empty() && self.exclusions.is_empty()
+    }
+
+    pub fn has_highlights(&self) -> bool {
+        !self.active.is_empty()
+    }
+
+    fn excludes(&self, line: &str) -> bool {
+        self.exclusions.iter().any(|regex| regex.is_match(line))
     }
 
     pub fn matching<'a>(&'a self, line: &'a str) -> impl Iterator<Item = usize> + 'a {
+        let hidden = self.excludes(line);
+        self.highlights(line).filter(move |_| !hidden)
+    }
+
+    fn highlights<'a>(&'a self, line: &'a str) -> impl Iterator<Item = usize> + 'a {
         self.active
             .iter()
             .filter_map(move |(i, regex)| regex.is_match(line).then_some(*i))
@@ -73,11 +94,16 @@ impl Rules {
     pub fn scan_with_markers(&self, log: &Log, progress: &Progress) -> io::Result<FilterMatches> {
         let mut hits = FilterMatches {
             lines: Vec::new(),
+            hidden: Vec::new(),
             by_rule: vec![Vec::new(); self.rule_count],
         };
         if !self.is_empty() {
             log.scan(1..=log.len(), log.len(), progress, |number, text| {
-                let mut matching = self.matching(text).peekable();
+                if self.excludes(text) {
+                    hits.hidden.push(number);
+                    return;
+                }
+                let mut matching = self.highlights(text).peekable();
                 if matching.peek().is_some() {
                     hits.lines.push(number);
                     for index in matching {
@@ -106,10 +132,41 @@ impl Rules {
 #[derive(Default)]
 pub struct FilterMatches {
     pub lines: Vec<usize>,
+    hidden: Vec<usize>,
     by_rule: Vec<Vec<usize>>,
 }
 
 impl FilterMatches {
+    pub fn is_hidden(&self, line: usize) -> bool {
+        self.hidden.binary_search(&line).is_ok()
+    }
+
+    pub fn projection(&self, total: usize, view: View) -> Projection {
+        let visible = Projection::new(total, &self.lines, view);
+        if self.hidden.is_empty() || view == View::Matches {
+            return visible;
+        }
+
+        let mut result = Projection::default();
+        for span in visible.spans {
+            let mut start = span.start;
+            let first = self.hidden.partition_point(|&line| line < start);
+            for &line in &self.hidden[first..] {
+                if line > span.end {
+                    break;
+                }
+                if start < line {
+                    result.push(start, line - 1);
+                }
+                start = line + 1;
+            }
+            if start <= span.end {
+                result.push(start, span.end);
+            }
+        }
+        result
+    }
+
     pub fn move_rule(&mut self, from: usize, to: usize) {
         if from < self.by_rule.len() && to < self.by_rule.len() {
             let positions = self.by_rule.remove(from);

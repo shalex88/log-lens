@@ -312,6 +312,49 @@ fn find_shortcut_moves_focus_from_a_rule_editor() {
 }
 
 #[test]
+fn hiding_filters_remove_lines_from_search_and_block_jumps() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    writeln!(file, "debug retry\nretry\nfinished").unwrap();
+    let mut app = Viewer::default();
+    app.finish_load(Log::open(file.path()));
+    app.toggle_bookmark(1);
+    let mut hide = Filter::new("debug");
+    hide.hide = true;
+    app.apply_rules(vec![hide.clone()]);
+    let result = app.filter.wait().unwrap();
+    app.finish_filter(result);
+    assert_eq!(app.projection.lines().collect::<Vec<_>>(), [2, 3]);
+    app.query = "retry".into();
+    app.start_search(false);
+    let result = app.search_job.wait().unwrap();
+    app.finish_search(result);
+    assert_eq!(app.search.as_ref().unwrap().len(), 1);
+    app.jump(1);
+    assert_eq!(app.selected, 2);
+    assert!(app.message.contains("hidden"));
+    assert!(app.bookmarks.contains(&1));
+    frame(&mut app);
+    assert_eq!(app.rows[0].0, 2);
+    hide.enabled = false;
+    app.apply_rules(vec![hide]);
+    app.jump(1);
+    assert_eq!(app.selected, 1);
+}
+
+#[test]
+fn hide_option_is_available_in_the_filter_editor() {
+    let mut app = Viewer {
+        sidebar: true,
+        draft: Some((None, Filter::new("debug"))),
+        ..Viewer::default()
+    };
+    let output = render(&mut app);
+    assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+        egui::Shape::Text(text) if text.galley.job.text == "Hide matching lines"
+    )));
+}
+
+#[test]
 fn hidden_jump_opens_all_without_removing_the_filters() {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     writeln!(file, "first\nsecond\nthird").unwrap();
@@ -413,6 +456,15 @@ fn sample_log() {
     assert_eq!(app.search.as_ref().unwrap().len(), 4);
     frame(&mut app);
     assert!(app.rows.iter().any(|(number, _)| *number == app.selected));
+    let mut cpu = Filter::new("CPU");
+    cpu.case_sensitive = true;
+    cpu.hide = true;
+    app.apply_rules(vec![cpu]);
+    let result = app.filter.wait().unwrap();
+    app.finish_filter(result);
+    assert_eq!(app.view, View::All);
+    assert_eq!(app.projection.len(), 453);
+    assert_eq!(app.projection.row(232), None);
     assert_eq!(std::fs::read(path).unwrap(), original);
     println!("464 lines, 16 matches, 4 overlaps, 36 context rows, 4 hits, source unchanged");
 }

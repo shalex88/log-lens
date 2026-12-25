@@ -8,6 +8,12 @@ impl Viewer {
             self.message = format!("Enter a line from 1 to {total}");
             return;
         }
+        if self.matches.is_hidden(number) {
+            self.message = format!(
+                "Line {number} is hidden by a filter. Disable the hiding filter to show it."
+            );
+            return;
+        }
         self.message.clear();
         self.selected = number;
         if self.projection.row(number).is_none() {

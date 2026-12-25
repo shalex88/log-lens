@@ -2,6 +2,65 @@ use log_lens::{Filter, Log, Progress, Projection, Rules, View};
 use std::io::Write;
 
 #[test]
+fn hiding_wins_over_highlighting_in_every_view() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    writeln!(file, "start\nerror\ndebug\nERROR DEBUG\nend").unwrap();
+    let log = Log::open(file.path()).unwrap();
+    let mut hide = Filter::new("debug");
+    hide.hide = true;
+    let highlight = Filter::new("error");
+    let rules = Rules::compile(&[highlight.clone(), hide.clone()]).unwrap();
+    let hits = rules.scan_with_markers(&log, &Progress::default()).unwrap();
+    assert_eq!(hits.lines, [2]);
+    assert_eq!(rules.scan(&log, &Progress::default()).unwrap(), [2]);
+    let all = hits.projection(log.len(), View::All);
+    assert_eq!(all.lines().collect::<Vec<_>>(), [1, 2, 5]);
+    assert_eq!(all.row(4), None);
+    assert_eq!(all.row(5), Some(2));
+    assert_eq!(hits.markers(&all, 9), [(4, 0)]);
+    let context = hits.projection(
+        log.len(),
+        View::Context {
+            before: 1,
+            after: 2,
+        },
+    );
+    assert_eq!(context.lines().collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(
+        hits.projection(log.len(), View::Matches)
+            .lines()
+            .collect::<Vec<_>>(),
+        [2]
+    );
+    hide.enabled = false;
+    let rules = Rules::compile(&[hide, highlight]).unwrap();
+    let hits = rules.scan_with_markers(&log, &Progress::default()).unwrap();
+    assert_eq!(hits.lines, [2, 4]);
+    assert_eq!(hits.projection(log.len(), View::All).len(), 5);
+}
+
+#[test]
+fn regex_exclusions_preserve_case_and_can_hide_the_entire_file() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    writeln!(file, "CPU 1\ncpu 2\nCPU 3").unwrap();
+    let log = Log::open(file.path()).unwrap();
+    let mut hide = Filter::new("^CPU [0-9]");
+    hide.hide = true;
+    hide.regex = true;
+    hide.case_sensitive = true;
+    let rules = Rules::compile(&[hide.clone()]).unwrap();
+    let hits = rules.scan_with_markers(&log, &Progress::default()).unwrap();
+    assert_eq!(
+        hits.projection(3, View::All).lines().collect::<Vec<_>>(),
+        [2]
+    );
+    hide.case_sensitive = false;
+    let rules = Rules::compile(&[hide]).unwrap();
+    let hits = rules.scan_with_markers(&log, &Progress::default()).unwrap();
+    assert!(hits.projection(3, View::All).is_empty());
+}
+
+#[test]
 fn filter_markers_follow_priority_and_projection() {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     writeln!(file, "idle\nred blue\nidle\nidle\nidle\nblue\nidle").unwrap();
