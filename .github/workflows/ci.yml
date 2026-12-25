@@ -1,11 +1,20 @@
 name: Rust
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published version to verify (e.g. v1.1.0)
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch'
     strategy:
       matrix:
         os: [ubuntu-24.04, windows-latest]
@@ -51,30 +60,51 @@ jobs:
           compression-level: 0
 
   release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      !cancelled() && (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success'))
     needs: build
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      # gh release create --notes-from-tag reads the annotation from local Git.
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.ref }}
+          ref: refs/tags/${{ env.TAG }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Read the annotated tag
+        run: |
+          git rev-parse --verify "refs/tags/$TAG^{tag}"
+          git tag -l "$TAG" --format='%(contents)' > "$RUNNER_TEMP/notes.md"
+          test -s "$RUNNER_TEMP/notes.md"
       - uses: actions/download-artifact@v8
+        if: github.event_name == 'push'
         with:
           pattern: log-lens-*
           merge-multiple: true
       - name: Publish both builds
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
         run: |
-          linux="log-lens-$GITHUB_REF_NAME-linux-x86_64.tar.gz"
-          windows="log-lens-$GITHUB_REF_NAME-windows-x86_64.zip"
+          linux="log-lens-$TAG-linux-x86_64.tar.gz"
+          windows="log-lens-$TAG-windows-x86_64.zip"
           sha256sum "$linux" "$windows" > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Log Lens $GITHUB_REF_NAME" \
-            --notes-from-tag \
+          gh release create "$TAG" --verify-tag --title "Log Lens $TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
             "$linux" "$windows" SHA256SUMS
+      - name: Verify published release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" --json body --jq .body > "$RUNNER_TEMP/published.md"
+          diff --strip-trailing-cr -B "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/published.md"
+          gh release download "$TAG" --dir "$RUNNER_TEMP/downloads"
+          cd "$RUNNER_TEMP/downloads"
+          sha256sum "log-lens-$TAG-linux-x86_64.tar.gz" "log-lens-$TAG-windows-x86_64.zip" | sed 's/ \*/  /' > calculated
+          diff --strip-trailing-cr SHA256SUMS calculated
