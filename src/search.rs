@@ -19,13 +19,22 @@ impl Search {
     ) -> io::Result<Self> {
         let mut filter = Filter::new(query);
         filter.case_sensitive = case_sensitive;
+        Self::find_pattern(log, view, &filter, progress)
+    }
+
+    pub fn find_pattern(
+        log: &Log,
+        view: &Projection,
+        filter: &Filter,
+        progress: &Progress,
+    ) -> io::Result<Self> {
         let pattern = filter
             .compile()
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
         let mut lines = Vec::new();
         let mut total = 0;
         log.scan(view.lines(), view.len(), progress, |number, text| {
-            let count = pattern.find_iter(text).count();
+            let count = Self::matches(&pattern, text).count();
             if count > 0 {
                 total += count;
                 lines.push((number, total));
@@ -101,7 +110,14 @@ impl Search {
     }
 
     pub fn ranges<'a>(&'a self, text: &'a str) -> impl Iterator<Item = Range<usize>> + 'a {
-        self.pattern.find_iter(text).map(|hit| hit.range())
+        Self::matches(&self.pattern, text)
+    }
+
+    fn matches<'a>(pattern: &'a Regex, text: &'a str) -> impl Iterator<Item = Range<usize>> + 'a {
+        pattern
+            .find_iter(text)
+            .filter(|hit| !hit.is_empty())
+            .map(|hit| hit.range())
     }
 
     pub fn range(&self, text: &str) -> Option<Range<usize>> {

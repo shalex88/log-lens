@@ -1,5 +1,38 @@
-use log_lens::{Log, Progress, Projection, Search, View};
+use log_lens::{Filter, Log, Progress, Projection, Search, View};
 use std::io::Write;
+
+#[test]
+fn regex_search_counts_only_visible_nonempty_hits() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    writeln!(file, "status=503 STATUS=500\nstatus=501\nstatus=502").unwrap();
+    let log = Log::open(file.path()).unwrap();
+    let view = Projection::new(3, &[1, 3], View::Matches);
+    let mut pattern = Filter::new(r"status=5\d{2}");
+    pattern.regex = true;
+    let mut search = Search::find_pattern(&log, &view, &pattern, &Progress::default()).unwrap();
+    assert_eq!(search.len(), 3);
+    assert_eq!(search.marker_pixels(&view, 20), [0, 19]);
+    assert!(!search.step(false));
+    assert_eq!(search.range("status=503 STATUS=500"), Some(11..21));
+    assert!(!search.step(false));
+    assert_eq!(search.current(), Some((3, 0)));
+    assert!(search.step(false));
+    pattern.case_sensitive = true;
+    let search = Search::find_pattern(&log, &view, &pattern, &Progress::default()).unwrap();
+    assert_eq!(search.len(), 2);
+    pattern.pattern = "^|503".into();
+    let search = Search::find_pattern(&log, &view, &pattern, &Progress::default()).unwrap();
+    assert_eq!(search.len(), 1);
+    assert_eq!(search.range("status=503 STATUS=500"), Some(7..10));
+    pattern.pattern = "[".into();
+    assert!(Search::find_pattern(&log, &view, &pattern, &Progress::default()).is_err());
+    pattern.regex = false;
+    assert!(
+        Search::find_pattern(&log, &view, &pattern, &Progress::default())
+            .unwrap()
+            .is_empty()
+    );
+}
 
 #[test]
 fn marker_positions_follow_filtered_order_and_coalesce_dense_hits() {

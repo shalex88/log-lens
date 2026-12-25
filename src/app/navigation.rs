@@ -60,7 +60,15 @@ impl Viewer {
         self.save_settings();
     }
 
+    pub(super) fn search_pattern(&self) -> Filter {
+        let mut filter = Filter::new(&self.query);
+        filter.regex = self.regex;
+        filter.case_sensitive = self.case;
+        filter
+    }
+
     pub(super) fn start_search(&mut self, resume: bool) {
+        self.search_error = None;
         self.search_job.cancel();
         self.anchor = if resume {
             self.search
@@ -75,11 +83,10 @@ impl Viewer {
             return;
         }
         let Some(log) = self.log.clone() else { return };
-        let query = self.query.clone();
-        let case = self.case;
+        let pattern = self.search_pattern();
         let projection = self.projection.clone();
         self.search_job
-            .start(move |progress| Search::find(&log, &projection, &query, case, progress));
+            .start(move |progress| Search::find_pattern(&log, &projection, &pattern, progress));
     }
 
     pub(super) fn finish_search(&mut self, result: io::Result<Search>) {
@@ -90,6 +97,9 @@ impl Viewer {
                 }
                 self.search = Some(search);
                 self.reveal_hit();
+            }
+            Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
+                self.search_error = Some(error.to_string());
             }
             Err(error) => self.message = format!("Search failed: {error}"),
         }
@@ -116,15 +126,25 @@ impl Viewer {
 
     pub(super) fn navigation(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
+            let width = if ui.available_width() < 900. {
+                115.
+            } else {
+                165.
+            };
             let query = ui.add(
                 egui::TextEdit::singleline(&mut self.query)
                     .id(egui::Id::unique("find"))
-                    .desired_width(165.)
+                    .desired_width(width)
                     .hint_text("Find in view"),
             );
+            let regex = ui.checkbox(&mut self.regex, "Regex");
             let case = ui.checkbox(&mut self.case, "Match case");
-            if query.changed() || case.changed() {
+            if query.changed() || regex.changed() || case.changed() {
                 self.start_search(false);
+            }
+            if let Some(error) = &self.search_error {
+                ui.colored_label(ui.visuals().error_fg_color, "Invalid regex")
+                    .on_hover_text(error);
             }
             if let Some(search) = &self.search {
                 let count = search.len();

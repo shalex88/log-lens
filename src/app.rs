@@ -73,6 +73,8 @@ pub struct Viewer {
     bookmarks: BTreeSet<usize>,
     query: String,
     case: bool,
+    regex: bool,
+    search_error: Option<String>,
     search_job: Job<Search>,
     search: Option<Search>,
     anchor: Option<(usize, usize)>,

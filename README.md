@@ -17,11 +17,11 @@ The executable is in `target/release` by default. The build matrix runs formatti
 
 ## Using the viewer
 
-Open a file with the picker, drop a single file onto the window or pass a path with `cargo run --locked -- test.log`. Click **+ Add** in Filters to start a rule with the current **Find in view** text and **Match case** setting. Edit the pattern or enable Regex before choosing Apply, then switch between All, Matches and Context. Check **Hide matching lines** to exclude a pattern from every view, including surrounding context and search. Hiding takes priority over highlighting. Disable the rule to restore the lines. The first matching highlight rule supplies the full line background. Drag the dotted handle beside a rule to change its priority. The same colors appear beside the vertical scrollbar, including for offscreen lines. Hover over the row for the full list of matching rules. Save a named set to reuse it with other files.
+Open a file with the picker, drop a single file onto the window or pass a path with `cargo run --locked -- test.log`. Click **+ Add** in Filters to start a rule with the current **Find in view** text, **Regex** and **Match case** settings. Edit the pattern or enable Regex before choosing Apply, then switch between All, Matches and Context. Check **Hide matching lines** to exclude a pattern from every view, including surrounding context and search. Hiding takes priority over highlighting. Disable the rule to restore the lines. The first matching highlight rule supplies the full line background. Drag the dotted handle beside a rule to change its priority. The same colors appear beside the vertical scrollbar, including for offscreen lines. Hover over the row for the full list of matching rules. Save a named set to reuse it with other files.
 
 Under Saved sets, choose Export beside a set or Export all to write a version 1 JSON file. Import validates every rule and asks before replacing existing names. These files contain filter definitions only.
 
-Find in view highlights every occurrence in the current view. Yellow highlights mark matches and orange marks the current hit. Ticks beside the scrollbar show matching rows throughout the view, including offscreen results. Go to an original line number or select a bookmark to reveal a hidden line in All. The appearance selector offers Light, Dark and System. Themes, filter sets and bookmarks persist locally.
+Find in view searches for literal text by default. Enable **Regex** to search with a regular expression such as `status=5\d{2}`. Each line is searched independently. Hover over **Invalid regex** for details if the expression is incomplete. Find highlights every nonempty occurrence in the current view. Yellow highlights mark matches and orange marks the current hit. Ticks beside the scrollbar show matching rows throughout the view, including offscreen results. Go to an original line number or select a bookmark to reveal a hidden line in All. The appearance selector offers Light, Dark and System. Themes, filter sets and bookmarks persist locally.
 
 | Shortcut | Action |
 | --- | --- |
@@ -33,7 +33,7 @@ Find in view highlights every occurrence in the current view. Yellow highlights 
 
 ## Verification
 
-The current release was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (41 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
+The current release was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (44 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
 
 | Capability | Result on both platforms |
 | --- | --- |
@@ -52,4 +52,4 @@ cargo test --release --locked --bin log-lens -- large_log --ignored --nocapture
 
 ## Development
 
-OpenSpec tracks the [initial viewer](openspec/changes/archive/2026-12-25-add-desktop-log-viewer/tasks.md), [filter and search improvements](openspec/changes/archive/2026-12-25-improve-filter-and-search-workflow/tasks.md), [filter markers](openspec/changes/archive/2026-12-25-show-filter-scrollbar-markers/tasks.md), [search-to-filter copying](openspec/changes/archive/2026-12-25-prefill-filter-from-find/tasks.md) and [hiding lines](openspec/changes/archive/2026-12-25-hide-matching-lines/tasks.md). The optional local sample `test.log` is excluded from version control and packaging.
+OpenSpec tracks the [initial viewer](openspec/changes/archive/2026-12-25-add-desktop-log-viewer/tasks.md), [filter and search improvements](openspec/changes/archive/2026-12-25-improve-filter-and-search-workflow/tasks.md), [filter markers](openspec/changes/archive/2026-12-25-show-filter-scrollbar-markers/tasks.md), [search-to-filter copying](openspec/changes/archive/2026-12-25-prefill-filter-from-find/tasks.md), [hiding lines](openspec/changes/archive/2026-12-25-hide-matching-lines/tasks.md) and [regex search](openspec/changes/archive/2026-12-25-regex-find-in-view/tasks.md). The optional local sample `test.log` is excluded from version control and packaging.

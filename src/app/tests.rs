@@ -3,11 +3,18 @@ use std::io::Write;
 
 #[test]
 fn add_filter_copies_the_current_find_text_and_case_setting() {
-    for (query, case) in [("CPU", true), ("[retry].", false), ("", false), ("", true)] {
+    for (query, case, regex) in [
+        ("CPU", true, false),
+        ("[retry].", false, false),
+        ("", false, false),
+        ("", true, false),
+        (r"CPU\s+\d+", true, true),
+    ] {
         let mut app = Viewer {
             sidebar: true,
             query: query.to_owned(),
             case,
+            regex,
             ..Viewer::default()
         };
         let ctx = egui::Context::default();
@@ -44,13 +51,75 @@ fn add_filter_copies_the_current_find_text_and_case_setting() {
         assert_eq!(*index, None);
         assert_eq!(draft.pattern, query);
         assert_eq!(draft.case_sensitive, case);
-        assert!(!draft.regex);
+        assert_eq!(draft.regex, regex);
         draft.pattern.push('!');
         draft.case_sensitive = !case;
         assert_eq!(app.query, query);
         assert_eq!(app.case, case);
         assert!(app.filters.is_empty());
     }
+}
+
+#[test]
+fn find_controls_fit_the_minimum_window() {
+    let ctx = egui::Context::default();
+    ctx.style_mut_of(egui::Theme::Light, |style| {
+        style.spacing.item_spacing = vec2(8., 6.);
+        style.spacing.button_padding = vec2(9., 5.);
+    });
+    let mut app = Viewer {
+        regex: true,
+        search_error: Some("Invalid expression".into()),
+        ..Viewer::default()
+    };
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(860., 460.))),
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+    output.textures_delta.clear();
+    let end = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text.starts_with("Bookmarks") => {
+                Some(text.pos.x + text.galley.size().x)
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert!(end <= 846., "Bookmark menu ends at {end}");
+}
+
+#[test]
+fn regex_find_shows_errors_and_recovers_in_literal_mode() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    writeln!(file, "CPU 3 CPU 4\n[CPU]").unwrap();
+    let mut app = Viewer {
+        regex: true,
+        query: r"CPU \d".into(),
+        ..Viewer::default()
+    };
+    app.finish_load(Log::open(file.path()));
+    let result = app.search_job.wait().unwrap();
+    app.finish_search(result);
+    assert_eq!(app.search.as_ref().unwrap().len(), 2);
+    let output = render(&mut app);
+    assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+        egui::Shape::Text(text) if text.galley.job.text == "Regex"
+    )));
+    app.query = "[".into();
+    app.start_search(false);
+    let result = app.search_job.wait().unwrap();
+    app.finish_search(result);
+    assert!(app.search.is_none());
+    assert!(app.search_error.is_some());
+    app.regex = false;
+    app.start_search(false);
+    let result = app.search_job.wait().unwrap();
+    app.finish_search(result);
+    assert!(app.search_error.is_none());
+    assert_eq!(app.search.as_ref().unwrap().current(), Some((2, 0)));
 }
 
 #[test]
