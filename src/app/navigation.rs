@@ -224,6 +224,31 @@ impl Viewer {
         }
     }
 
+    fn find_selection(&mut self) {
+        let Some((line, range)) = self.text_selection.take() else {
+            return;
+        };
+        if range.is_empty() {
+            return;
+        }
+        let text = if let Some((_, text)) = self.rows.iter().find(|(number, _)| *number == line) {
+            range.slice_str(text).to_owned()
+        } else if let Some(log) = &self.log {
+            match log.line(line) {
+                Ok(text) => range.slice_str(&text).to_owned(),
+                Err(error) => {
+                    self.message = error.to_string();
+                    return;
+                }
+            }
+        } else {
+            return;
+        };
+        self.query = text;
+        self.regex = false;
+        self.start_search(false);
+    }
+
     pub(super) fn shortcuts(&mut self, ui: &mut Ui) {
         use egui::{Key, Modifiers};
         let shortcut = |key| ui.input_mut(|i| i.consume_key(Modifiers::CTRL, key));
@@ -231,6 +256,7 @@ impl Viewer {
             self.pick_file();
         }
         if shortcut(Key::F) {
+            self.find_selection();
             ui.memory_mut(|m| m.request_focus(egui::Id::unique("find")));
         }
         if shortcut(Key::G) {

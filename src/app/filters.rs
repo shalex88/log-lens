@@ -89,6 +89,7 @@ impl Viewer {
     }
 
     pub(super) fn rebuild_view(&mut self) {
+        self.text_selection = None;
         let total = self.log.as_ref().map_or(0, |log| log.len());
         self.projection = self.matches.projection(total, self.view);
         if self.projection.row(self.selected).is_none() {

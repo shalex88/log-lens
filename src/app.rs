@@ -63,6 +63,7 @@ pub struct Viewer {
     pending_import: Option<FilterSets>,
     message: String,
     selected: usize,
+    text_selection: Option<(usize, egui::text::CCursorRange)>,
     first: usize,
     horizontal: f32,
     horizontal_limit: f32,
@@ -420,9 +421,36 @@ impl Viewer {
                 area.min + vec2(0., index as f32 * ROW),
                 vec2(area.width(), ROW),
             );
-            let response = ui.interact(rect, ui.scope_id().with(*number), Sense::click());
+            let origin = pos2(
+                body.left() + 8. - self.horizontal,
+                rect.center().y - galley.size().y / 2.,
+            );
+            let response = ui.interact(rect, ui.scope_id().with(*number), Sense::click_and_drag());
             if response.clicked() {
                 self.selected = *number;
+                self.text_selection = None;
+            }
+            if response.contains_pointer() && ui.rect_contains_pointer(body) {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
+            }
+            let cursor_at = |pointer: egui::Pos2| {
+                galley.cursor_from_pos(vec2(pointer.x - origin.x, galley.size().y / 2.))
+            };
+            if response.drag_started_by(egui::PointerButton::Primary)
+                && let Some(start) = ui.input(|input| input.pointer.press_origin())
+                && body.contains(start)
+            {
+                self.selected = *number;
+                self.text_selection =
+                    Some((*number, egui::text::CCursorRange::one(cursor_at(start))));
+            }
+            if (response.dragged_by(egui::PointerButton::Primary)
+                || response.drag_stopped_by(egui::PointerButton::Primary))
+                && let Some(pointer) = response.interact_pointer_pos()
+                && let Some((line, range)) = &mut self.text_selection
+                && line == number
+            {
+                range.primary = cursor_at(pointer);
             }
             let background = if let Some(fill) = fill {
                 fill
@@ -468,6 +496,7 @@ impl Viewer {
             let pin = ui.interact(marker, ui.scope_id().with(("pin", number)), Sense::click());
             if pin.clicked() {
                 self.selected = *number;
+                self.text_selection = None;
                 toggle = Some(*number);
             }
             let hovered = pin.hovered();
@@ -479,14 +508,30 @@ impl Viewer {
                     fill.map_or(accent([25, 175, 150]), contrast),
                 );
             }
-            painter.galley(
-                pos2(
-                    body.left() + 8. - self.horizontal,
-                    rect.center().y - galley.size().y / 2.,
-                ),
-                galley,
-                foreground,
-            );
+            if let Some((line, range)) = &self.text_selection
+                && line == number
+                && !range.is_empty()
+            {
+                let [start, end] = range.sorted_cursors();
+                let left = galley.pos_from_cursor(start).left() + origin.x;
+                let right = galley.pos_from_cursor(end).left() + origin.x;
+                let selection = Rect::from_min_max(
+                    pos2(left, rect.top() + 1.),
+                    pos2(right, rect.bottom() - 1.),
+                );
+                painter.rect_filled(
+                    selection,
+                    1.,
+                    Color32::from_rgba_unmultiplied(70, 155, 245, 65),
+                );
+                painter.rect_stroke(
+                    selection,
+                    1.,
+                    egui::Stroke::new(1.5, Color32::from_rgb(65, 145, 235)),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            painter.galley(origin, galley, foreground);
         }
         if let Some(number) = toggle {
             self.toggle_bookmark(number);

@@ -361,6 +361,79 @@ fn theme_change_preserves_search_and_selection() {
 }
 
 #[test]
+fn drag_text_then_find_uses_the_exact_selection() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    let prefix = "x".repeat(150);
+    let word = "[CPU.é]";
+    writeln!(file, "{prefix}{word} first\n{word} second\nother").unwrap();
+    let mut app = Viewer {
+        query: "old".into(),
+        regex: true,
+        case: true,
+        ..Viewer::default()
+    };
+    app.finish_load(Log::open(file.path()));
+    app.horizontal = 500.;
+    let ctx = egui::Context::default();
+    let draw = |app: &mut Viewer, events: Vec<egui::Event>| {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1000., 640.))),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+        output.textures_delta.clear();
+        output
+    };
+    let output = draw(&mut app, vec![]);
+    let row = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text.starts_with(&prefix) => Some(text),
+            _ => None,
+        })
+        .unwrap();
+    let point = |index| {
+        let cursor = egui::text::CCursor::new(index);
+        row.pos + row.galley.pos_from_cursor(cursor).center().to_vec2()
+    };
+    assert!(app.horizontal > 0.);
+    let start = point(prefix.len() + word.chars().count());
+    let end = point(prefix.len());
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        pressed,
+        button: egui::PointerButton::Primary,
+        modifiers: egui::Modifiers::NONE,
+    };
+    draw(
+        &mut app,
+        vec![egui::Event::PointerMoved(start), button(start, true)],
+    );
+    draw(&mut app, vec![egui::Event::PointerMoved(end)]);
+    draw(&mut app, vec![button(end, false)]);
+    let find = egui::Event::Key {
+        key: egui::Key::F,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::CTRL,
+    };
+    draw(&mut app, vec![find.clone()]);
+    assert_eq!(app.query, word);
+    assert!(!app.regex);
+    assert!(app.case);
+    assert!(ctx.memory(|m| m.has_focus(egui::Id::unique("find"))));
+    let result = app.search_job.wait().unwrap();
+    app.finish_search(result);
+    assert_eq!(app.search.as_ref().unwrap().len(), 2);
+    app.query = "keep".into();
+    draw(&mut app, vec![find]);
+    assert_eq!(app.query, "keep");
+}
+
+#[test]
 fn find_shortcut_moves_focus_from_a_rule_editor() {
     let mut app = Viewer {
         sidebar: true,

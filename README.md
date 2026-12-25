@@ -21,19 +21,19 @@ Open a file with the picker, drop a single file onto the window or pass a path w
 
 Under Saved sets, choose Export beside a set or Export all to write a version 1 JSON file. Import validates every rule and asks before replacing existing names. These files contain filter definitions only.
 
-Find in view searches for literal text by default. Enable **Regex** to search with a regular expression such as `status=5\d{2}`. Each line is searched independently. Hover over **Invalid regex** for details if the expression is incomplete. Find highlights every nonempty occurrence in the current view. Yellow highlights mark matches and orange marks the current hit. Ticks beside the scrollbar show matching rows throughout the view, including offscreen results. Go to an original line number or select a bookmark to reveal a hidden line in All. The appearance selector offers Light, Dark and System. Themes, filter sets and bookmarks persist locally.
+Drag across text in a log line and press **Ctrl+F** to search for that exact text. This switches to literal search and keeps Match case. Find in view searches for literal text by default. Enable **Regex** to search with a regular expression such as `status=5\d{2}`. Each line is searched independently. Hover over **Invalid regex** for details if the expression is incomplete. Find highlights every nonempty occurrence in the current view. Yellow highlights mark matches and orange marks the current hit. Ticks beside the scrollbar show matching rows throughout the view, including offscreen results. Go to an original line number or select a bookmark to reveal a hidden line in All. The appearance selector offers Light, Dark and System. Themes, filter sets and bookmarks persist locally.
 
 | Shortcut | Action |
 | --- | --- |
 | Ctrl+O | Open a file |
-| Ctrl+F | Focus search |
+| Ctrl+F | Search selected log text, or focus Find in view if nothing is selected |
 | F3 / Shift+F3 | Next / previous occurrence |
 | Ctrl+G | Focus the line number field |
 | Ctrl+B | Toggle the selected line's bookmark |
 
 ## Verification
 
-The current release was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (44 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
+The current release was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (45 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
 
 | Capability | Result on both platforms |
 | --- | --- |
@@ -52,4 +52,4 @@ cargo test --release --locked --bin log-lens -- large_log --ignored --nocapture
 
 ## Development
 
-OpenSpec tracks the [initial viewer](openspec/changes/archive/2026-12-25-add-desktop-log-viewer/tasks.md), [filter and search improvements](openspec/changes/archive/2026-12-25-improve-filter-and-search-workflow/tasks.md), [filter markers](openspec/changes/archive/2026-12-25-show-filter-scrollbar-markers/tasks.md), [search-to-filter copying](openspec/changes/archive/2026-12-25-prefill-filter-from-find/tasks.md), [hiding lines](openspec/changes/archive/2026-12-25-hide-matching-lines/tasks.md) and [regex search](openspec/changes/archive/2026-12-25-regex-find-in-view/tasks.md). The optional local sample `test.log` is excluded from version control and packaging.
+OpenSpec tracks the [initial viewer](openspec/changes/archive/2026-12-25-add-desktop-log-viewer/tasks.md), [filter and search improvements](openspec/changes/archive/2026-12-25-improve-filter-and-search-workflow/tasks.md), [filter markers](openspec/changes/archive/2026-12-25-show-filter-scrollbar-markers/tasks.md), [search-to-filter copying](openspec/changes/archive/2026-12-25-prefill-filter-from-find/tasks.md), [hiding lines](openspec/changes/archive/2026-12-25-hide-matching-lines/tasks.md), [regex search](openspec/changes/archive/2026-12-25-regex-find-in-view/tasks.md) and [finding selected text](openspec/changes/archive/2026-12-25-find-selected-text/tasks.md). The optional local sample `test.log` is excluded from version control and packaging.
