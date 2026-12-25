@@ -57,6 +57,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      # gh release create --notes-from-tag reads the annotation from local Git.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           pattern: log-lens-*
