@@ -19,6 +19,41 @@ pub enum Theme {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilterSets {
+    version: u8,
+    sets: BTreeMap<String, Vec<Filter>>,
+}
+
+impl FilterSets {
+    pub fn read(path: &Path) -> io::Result<Self> {
+        let data: Self = serde_json::from_reader(std::fs::File::open(path)?)?;
+        data.validate()?;
+        Ok(data)
+    }
+
+    fn validate(&self) -> io::Result<()> {
+        if self.version != 1 || self.sets.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Expected a version 1 file with at least one filter set",
+            ));
+        }
+        validate_sets(&self.sets)
+    }
+
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.sets.keys().map(String::as_str)
+    }
+
+    pub fn conflicts<'a>(&'a self, settings: &Settings) -> Vec<&'a str> {
+        self.names()
+            .filter(|name| settings.sets.contains_key(*name))
+            .collect()
+    }
+}
+
+#[derive(Serialize, Deserialize)]
 pub struct Settings {
     version: u8,
     pub theme: Theme,
@@ -51,17 +86,7 @@ impl Settings {
                 "Unsupported settings version",
             ));
         }
-        for (name, filters) in &self.sets {
-            if name.trim().is_empty() {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "Empty filter set name",
-                ));
-            }
-            Rules::compile(filters)
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        }
-        Ok(())
+        validate_sets(&self.sets)
     }
 
     pub fn load(path: &Path) -> io::Result<Self> {
@@ -77,15 +102,59 @@ impl Settings {
 
     pub fn save(&self, path: &Path) -> io::Result<()> {
         self.validate()?;
-        let parent = path
-            .parent()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Invalid settings path"))?;
-        std::fs::create_dir_all(parent)?;
-        let mut output = tempfile::NamedTempFile::new_in(parent)?;
-        serde_json::to_writer_pretty(&mut output, self)?;
-        output.flush()?;
-        output.as_file().sync_all()?;
-        output.persist(path)?;
+        write_json(path, self)
+    }
+
+    pub fn export_sets(&self, path: &Path, name: Option<&str>) -> io::Result<()> {
+        let sets = match name {
+            Some(name) => {
+                let rules = self.sets.get(name).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::NotFound, "Filter set not found")
+                })?;
+                BTreeMap::from([(name.to_owned(), rules.clone())])
+            }
+            None => self.sets.clone(),
+        };
+        let portable = FilterSets { version: 1, sets };
+        portable.validate()?;
+        write_json(path, &portable)
+    }
+
+    pub fn import_sets(&mut self, incoming: FilterSets, path: &Path) -> io::Result<()> {
+        let previous = self.sets.clone();
+        self.sets.extend(incoming.sets);
+        if let Err(error) = self.save(path) {
+            self.sets = previous;
+            return Err(error);
+        }
         Ok(())
     }
+}
+
+fn validate_sets(sets: &BTreeMap<String, Vec<Filter>>) -> io::Result<()> {
+    for (name, filters) in sets {
+        if name.trim().is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Empty filter set name",
+            ));
+        }
+        Rules::compile(filters).map_err(|error| {
+            io::Error::new(io::ErrorKind::InvalidData, format!("{name}: {error}"))
+        })?;
+    }
+    Ok(())
+}
+
+fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Invalid settings path"))?;
+    std::fs::create_dir_all(parent)?;
+    let mut output = tempfile::NamedTempFile::new_in(parent)?;
+    serde_json::to_writer_pretty(&mut output, value)?;
+    output.flush()?;
+    output.as_file().sync_all()?;
+    output.persist(path)?;
+    Ok(())
 }

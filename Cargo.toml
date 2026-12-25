@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
 description = "Desktop viewer for large local text logs"
-exclude = ["test.log", "openspec/", "docs/"]
+exclude = ["test.log", "openspec/"]
 
 [dependencies]
 blake3 = { version = "1.8", features = ["pure"] }

@@ -2,6 +2,139 @@ use super::*;
 use std::io::Write;
 
 #[test]
+fn saved_set_names_leave_room_for_the_log() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    writeln!(file, "error").unwrap();
+    let mut app = Viewer {
+        sidebar: true,
+        ..Viewer::default()
+    };
+    app.finish_load(Log::open(file.path()));
+    app.settings
+        .sets
+        .insert("A long name ".repeat(20), vec![Filter::new("error")]);
+    let ctx = egui::Context::default();
+    ctx.style_mut_of(egui::Theme::Light, |style| {
+        style.spacing.item_spacing = vec2(8., 6.);
+        style.spacing.button_padding = vec2(9., 5.);
+    });
+    for _ in 0..3 {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1000., 640.))),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+        output.textures_delta.clear();
+        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Text(text) if text.galley.job.text == "error" && text.pos.x < 450.
+        )));
+    }
+}
+
+#[test]
+fn scrollbar_marks_hits_outside_the_rendered_page() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    writeln!(file, "error").unwrap();
+    for _ in 0..100 {
+        writeln!(file, "other").unwrap();
+    }
+    writeln!(file, "error").unwrap();
+    let mut app = Viewer::default();
+    app.finish_load(Log::open(file.path()));
+    app.query = "error".into();
+    app.start_search(false);
+    let result = app.search_job.wait().unwrap();
+    app.finish_search(result);
+    for theme in [log_lens::Theme::Dark, log_lens::Theme::Light] {
+        app.settings.theme = theme;
+        let output = render(&mut app);
+        assert!(!app.rows.iter().any(|(n, _)| *n == 102));
+        let markers = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect)
+                    if rect.rect.left() > 950.
+                        && rect.rect.width() == 5.
+                        && rect.rect.height() == 2. =>
+                {
+                    Some(rect.rect.top())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(markers.len(), 2);
+        assert!(markers[1] - markers[0] > 400.);
+    }
+}
+
+#[test]
+fn highlights_all_occurrences_and_clears_them_with_the_query() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    writeln!(file, "éé Éé\nother éé").unwrap();
+    let mut app = Viewer::default();
+    app.finish_load(Log::open(file.path()));
+    app.query = "éé".into();
+    app.start_search(false);
+    let result = app.search_job.wait().unwrap();
+    app.finish_search(result);
+    let highlights = |app: &mut Viewer| {
+        let output = render(app);
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(&text.galley.job.sections),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|section| {
+                let color = section.format.background;
+                (color == HIT || color == ACTIVE_HIT).then_some(color)
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(highlights(&mut app), [ACTIVE_HIT, HIT, HIT]);
+    app.case = true;
+    app.start_search(false);
+    let result = app.search_job.wait().unwrap();
+    app.finish_search(result);
+    assert_eq!(highlights(&mut app), [ACTIVE_HIT, HIT]);
+    app.query.clear();
+    app.start_search(false);
+    assert!(highlights(&mut app).is_empty());
+}
+
+#[test]
+fn importing_conflicting_names_waits_for_confirmation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("portable.json");
+    let mut source = Settings::default();
+    source
+        .sets
+        .insert("Web".into(), vec![Filter::new("status")]);
+    source.sets.insert("New".into(), vec![Filter::new("retry")]);
+    source.export_sets(&path, None).unwrap();
+    let mut app = Viewer {
+        settings_path: Some(dir.path().join("settings.json")),
+        ..Viewer::default()
+    };
+    app.settings
+        .sets
+        .insert("Web".into(), vec![Filter::new("old")]);
+    app.apply_rules(vec![Filter::new("active")]);
+    app.import_file(&path);
+    assert!(app.pending_import.is_some());
+    app.pending_import = None;
+    assert_eq!(app.settings.sets["Web"][0].pattern, "old");
+    assert!(!app.settings.sets.contains_key("New"));
+    app.import_file(&path);
+    app.confirm_import();
+    assert_eq!(app.settings.sets, source.sets);
+    assert_eq!(app.filters[0].pattern, "active");
+}
+
+#[test]
 fn theme_change_preserves_search_and_selection() {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     writeln!(file, "alpha\nerror\nerror").unwrap();
@@ -196,7 +329,119 @@ fn large_log() {
     println!("Final row visible, canceled scan preserved the view");
 }
 
+#[test]
+fn dragging_the_handle_reorders_only_on_a_valid_drop() {
+    let mut app = Viewer {
+        sidebar: true,
+        ..Viewer::default()
+    };
+    app.apply_rules(
+        ["one", "two", "three"]
+            .into_iter()
+            .map(Filter::new)
+            .collect(),
+    );
+    let ctx = egui::Context::default();
+    let mut draw = |events: Vec<egui::Event>| {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1000., 640.))),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+        output.textures_delta.clear();
+        output
+    };
+    let output = draw(vec![]);
+    let handles: Vec<_> = output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Circle(dot) if dot.radius == 1.6 => Some(dot.center),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(handles.len(), 18);
+    let start = handles[0];
+    let end = handles[12] + vec2(0., 48.);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        pressed,
+        button: egui::PointerButton::Primary,
+        modifiers: egui::Modifiers::NONE,
+    };
+    draw(vec![egui::Event::PointerMoved(start), button(start, true)]);
+    let outside = pos2(650., 300.);
+    draw(vec![egui::Event::PointerMoved(outside)]);
+    draw(vec![button(outside, false)]);
+    draw(vec![egui::Event::PointerMoved(start), button(start, true)]);
+    draw(vec![egui::Event::PointerMoved(end)]);
+    draw(vec![button(end, false)]);
+    assert_eq!(
+        app.filters
+            .iter()
+            .map(|f| f.pattern.as_str())
+            .collect::<Vec<_>>(),
+        ["two", "three", "one"]
+    );
+}
+
+#[test]
+fn drag_moves_a_rule_without_rescanning_or_swapping_neighbors() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    writeln!(file, "alpha beta gamma").unwrap();
+    let mut app = Viewer::default();
+    app.finish_load(Log::open(file.path()));
+    app.apply_rules(
+        ["alpha", "beta", "gamma"]
+            .into_iter()
+            .map(Filter::new)
+            .collect(),
+    );
+    let result = app.filter.wait().unwrap();
+    app.finish_filter(result);
+    app.move_rule(0, 3);
+    assert_eq!(
+        app.filters
+            .iter()
+            .map(|f| f.pattern.as_str())
+            .collect::<Vec<_>>(),
+        ["beta", "gamma", "alpha"]
+    );
+    assert_eq!(app.matches, [1]);
+    assert_eq!(app.rules.matching("alpha gamma").next(), Some(1));
+    assert!(app.filter.progress().is_none());
+    app.move_rule(2, 0);
+    app.move_rule(0, 1);
+    assert_eq!(app.filters[0].pattern, "alpha");
+}
+
+#[test]
+fn matching_background_spans_the_row_in_both_themes() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    writeln!(file, "error fail").unwrap();
+    let mut app = Viewer::default();
+    app.finish_load(Log::open(file.path()));
+    let mut rule = Filter::new("error");
+    rule.color = [12, 24, 36];
+    app.apply_rules(vec![rule, Filter::new("fail")]);
+    let result = app.filter.wait().unwrap();
+    app.finish_filter(result);
+    for theme in [log_lens::Theme::Light, log_lens::Theme::Dark] {
+        app.settings.theme = theme;
+        let output = render(&mut app);
+        assert!(output.shapes.iter().any(|shape| matches!(
+            &shape.shape, egui::Shape::Rect(rect)
+            if rect.fill == accent([12, 24, 36]) && rect.rect.width() > 900. && rect.rect.height() == ROW
+        )));
+    }
+}
+
 fn frame(app: &mut Viewer) {
+    render(app);
+}
+
+fn render(app: &mut Viewer) -> egui::FullOutput {
     let ctx = egui::Context::default();
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
@@ -205,7 +450,9 @@ fn frame(app: &mut Viewer) {
         )),
         ..Default::default()
     };
-    ctx.run_ui(input, |ui| app.draw(ui)).textures_delta.clear();
+    let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+    output.textures_delta.clear();
+    output
 }
 
 #[test]

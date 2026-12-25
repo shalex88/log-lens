@@ -96,11 +96,44 @@ impl Search {
         wrapped
     }
 
+    /// Return one marker per occupied pixel, skipping dense runs by binary search.
+    pub fn marker_pixels(&self, view: &Projection, height: usize) -> Vec<usize> {
+        if height == 0 || view.is_empty() || self.is_empty() {
+            return Vec::new();
+        }
+        if height == 1 || view.len() == 1 {
+            return vec![0];
+        }
+        let last_row = view.len() - 1;
+        let last_pixel = height - 1;
+        let mut pixels = Vec::new();
+        let mut remaining = &self.lines[..];
+        while let Some(&(line, _)) = remaining.first() {
+            let Some(row) = view.row(line) else {
+                remaining = &remaining[1..];
+                continue;
+            };
+            let pixel = row * last_pixel / last_row;
+            pixels.push(pixel);
+            if pixel == last_pixel {
+                break;
+            }
+            let next_row = ((pixel + 1) * last_row).div_ceil(last_pixel);
+            let Some(next_line) = view.source(next_row) else {
+                break;
+            };
+            let skip = remaining.partition_point(|(number, _)| *number < next_line);
+            remaining = &remaining[skip..];
+        }
+        pixels
+    }
+
+    pub fn ranges<'a>(&'a self, text: &'a str) -> impl Iterator<Item = Range<usize>> + 'a {
+        self.pattern.find_iter(text).map(|hit| hit.range())
+    }
+
     pub fn range(&self, text: &str) -> Option<Range<usize>> {
         let (_, occurrence) = self.current()?;
-        self.pattern
-            .find_iter(text)
-            .nth(occurrence)
-            .map(|hit| hit.range())
+        self.ranges(text).nth(occurrence)
     }
 }

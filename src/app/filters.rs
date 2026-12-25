@@ -1,5 +1,37 @@
 use super::*;
 
+fn drag_handle(ui: &mut Ui, index: usize) {
+    let (rect, response) = ui.allocate_exact_size(vec2(18., 24.), Sense::drag());
+    response.dnd_set_drag_payload(index);
+    let color = if response.hovered() || response.dragged() {
+        ui.visuals().text_color()
+    } else {
+        ui.visuals().weak_text_color()
+    };
+    for x in [-3., 3.] {
+        for y in [-6., 0., 6.] {
+            ui.painter()
+                .circle_filled(rect.center() + vec2(x, y), 1.6, color);
+        }
+    }
+    response.on_hover_text("Drag to reorder");
+}
+
+fn drop_slot(cards: &[Rect], pointer: egui::Pos2) -> Option<(usize, f32)> {
+    let first = cards.first()?;
+    let last = cards.last()?;
+    if pointer.x < first.left()
+        || pointer.x > first.right()
+        || pointer.y < first.top()
+        || pointer.y > last.bottom()
+    {
+        return None;
+    }
+    let slot = cards.partition_point(|card| card.center().y < pointer.y);
+    let y = cards.get(slot).map_or(last.bottom(), Rect::top);
+    Some((slot, y))
+}
+
 const COLORS: [[u8; 3]; 5] = [
     [29, 169, 153],
     [240, 119, 80],
@@ -94,6 +126,28 @@ impl Viewer {
         }
     }
 
+    pub(super) fn move_rule(&mut self, from: usize, slot: usize) {
+        let mut filters = self.pending.as_ref().unwrap_or(&self.filters).clone();
+        if from >= filters.len() || slot > filters.len() || slot == from || slot == from + 1 {
+            return;
+        }
+        let rule = filters.remove(from);
+        filters.insert(slot - usize::from(slot > from), rule);
+        self.draft = None;
+        if self.pending.is_some() {
+            self.apply_rules(filters);
+        } else {
+            // A pure reorder affects priority, never membership in the current view.
+            match Rules::compile(&filters) {
+                Ok(rules) => {
+                    self.filters = filters;
+                    self.rules = rules;
+                }
+                Err(error) => self.message = error,
+            }
+        }
+    }
+
     pub(super) fn filter_panel(&mut self, ui: &mut Ui) {
         let mut filters = self.pending.as_ref().unwrap_or(&self.filters).clone();
         let mut changed = false;
@@ -110,111 +164,221 @@ impl Viewer {
         if filters.is_empty() && self.draft.is_none() {
             ui.label("Add a text or regex filter to highlight matching lines.");
         }
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            let mut remove = None;
-            let mut reorder = None;
-            let count = filters.len();
-            for (index, rule) in filters.iter_mut().enumerate() {
-                ui.push_id(index, |ui| {
-                    ui.horizontal(|ui| {
-                        changed |= ui.checkbox(&mut rule.enabled, "").changed();
-                        let color = accent(rule.color);
-                        let (_, swatch) = ui.allocate_space(vec2(12., 12.));
-                        ui.painter().rect_filled(swatch, 3., color);
-                        if ui
-                            .add(egui::Button::new(&rule.pattern).truncate())
-                            .clicked()
-                        {
-                            self.draft = Some((Some(index), rule.clone()));
-                        }
+        let available = ui.available_width();
+        egui::ScrollArea::vertical()
+            .max_width(available)
+            .show(ui, |ui| {
+                let mut remove = None;
+                let mut reorder = None;
+                let mut cards = Vec::with_capacity(filters.len());
+                for (index, rule) in filters.iter_mut().enumerate() {
+                    let card = ui.push_id(index, |ui| {
+                        ui.horizontal(|ui| {
+                            drag_handle(ui, index);
+                            changed |= ui.checkbox(&mut rule.enabled, "").changed();
+                            let color = accent(rule.color);
+                            let (_, swatch) = ui.allocate_space(vec2(12., 12.));
+                            ui.painter().rect_filled(swatch, 3., color);
+                            let label = ui.add(
+                                egui::Button::new(&rule.pattern)
+                                    .truncate()
+                                    .sense(Sense::click_and_drag()),
+                            );
+                            label.dnd_set_drag_payload(index);
+                            if label.clicked() {
+                                self.draft = Some((Some(index), rule.clone()));
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            ui.small(if rule.regex { "Regex" } else { "Text" });
+                            if rule.case_sensitive {
+                                ui.small("Aa");
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            if ui.small_button("Edit").clicked() {
+                                self.draft = Some((Some(index), rule.clone()));
+                            }
+                            if ui.small_button("Remove").clicked() {
+                                remove = Some(index);
+                            }
+                        });
+                        ui.separator();
                     });
-                    ui.horizontal(|ui| {
-                        ui.small(if rule.regex { "Regex" } else { "Text" });
-                        if rule.case_sensitive {
-                            ui.small("Aa");
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        if ui.add_enabled(index > 0, egui::Button::new("Up")).clicked() {
-                            reorder = Some((index, index - 1));
-                        }
-                        if ui
-                            .add_enabled(index + 1 < count, egui::Button::new("Down"))
-                            .clicked()
-                        {
-                            reorder = Some((index, index + 1));
-                        }
-                        if ui.small_button("Edit").clicked() {
-                            self.draft = Some((Some(index), rule.clone()));
-                        }
-                        if ui.small_button("Remove").clicked() {
-                            remove = Some(index);
-                        }
-                    });
-                    ui.separator();
-                });
-            }
-            if let Some(index) = remove {
-                filters.remove(index);
-                changed = true;
-            }
-            if let Some((a, b)) = reorder {
-                filters.swap(a, b);
-                changed = true;
-            }
-            if changed {
-                self.draft = None;
-                self.apply_rules(filters.clone());
-            }
-            self.editor(ui, &mut filters);
-            ui.add_space(12.);
-            ui.strong("Saved sets");
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.set_name)
-                        .hint_text("Set name")
-                        .desired_width(136.),
-                );
-                if ui
-                    .add_enabled(
-                        !self.set_name.trim().is_empty() && !filters.is_empty(),
-                        egui::Button::new("Save"),
-                    )
-                    .clicked()
+                    let mut rect = card.response.rect;
+                    rect.set_right(ui.clip_rect().right());
+                    cards.push(rect);
+                }
+                if let Some(from) = egui::DragAndDrop::payload::<usize>(ui.ctx())
+                    && let Some(pointer) = ui.ctx().pointer_interact_pos()
+                    && let Some((slot, y)) = drop_slot(&cards, pointer)
+                    && ui.clip_rect().contains(pointer)
                 {
-                    let name = self.set_name.trim().to_owned();
-                    if self.settings.sets.contains_key(&name) {
-                        self.overwrite = Some(name);
-                    } else {
-                        self.save_set(name, filters.clone());
+                    let stroke = egui::Stroke::new(2.5, ui.visuals().selection.stroke.color);
+                    ui.painter().hline(ui.clip_rect().x_range(), y, stroke);
+                    if ui.input(|i| i.pointer.primary_released()) {
+                        egui::DragAndDrop::clear_payload(ui.ctx());
+                        reorder = Some((*from, slot));
                     }
                 }
+                if let Some(index) = remove {
+                    filters.remove(index);
+                    changed = true;
+                }
+                if let Some((from, slot)) = reorder {
+                    self.move_rule(from, slot);
+                    filters = self.pending.as_ref().unwrap_or(&self.filters).clone();
+                }
+                if changed {
+                    self.draft = None;
+                    self.apply_rules(filters.clone());
+                }
+                self.editor(ui, &mut filters);
+                ui.add_space(12.);
+                ui.strong("Saved sets");
+                self.transfer_controls(ui);
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.set_name)
+                            .hint_text("Set name")
+                            .desired_width(136.),
+                    );
+                    if ui
+                        .add_enabled(
+                            !self.set_name.trim().is_empty() && !filters.is_empty(),
+                            egui::Button::new("Save"),
+                        )
+                        .clicked()
+                    {
+                        let name = self.set_name.trim().to_owned();
+                        if self.settings.sets.contains_key(&name) {
+                            self.overwrite = Some(name);
+                        } else {
+                            self.save_set(name, filters.clone());
+                        }
+                    }
+                });
+                if let Some(name) = self.overwrite.clone() {
+                    ui.label(format!("Replace {name}?"));
+                    ui.horizontal(|ui| {
+                        if ui.button("Replace").clicked() {
+                            self.save_set(name, filters.clone());
+                        }
+                        if ui.button("Cancel").clicked() {
+                            self.overwrite = None;
+                        }
+                    });
+                }
+                let names: Vec<_> = self.settings.sets.keys().cloned().collect();
+                for name in names {
+                    ui.horizontal(|ui| {
+                        let width = (available - 130.).max(36.);
+                        if ui
+                            .add_sized([width, 24.], egui::Button::new(&name).truncate())
+                            .on_hover_text(&name)
+                            .clicked()
+                        {
+                            self.draft = None;
+                            self.apply_rules(self.settings.sets[&name].clone());
+                        }
+                        if ui.small_button("Export").clicked() {
+                            self.export_file(Some(&name));
+                        }
+                        if ui.small_button("Delete").clicked() {
+                            self.settings.sets.remove(&name);
+                            self.save_settings();
+                        }
+                    });
+                }
             });
-            if let Some(name) = self.overwrite.clone() {
-                ui.label(format!("Replace {name}?"));
-                ui.horizontal(|ui| {
-                    if ui.button("Replace").clicked() {
-                        self.save_set(name, filters.clone());
-                    }
-                    if ui.button("Cancel").clicked() {
-                        self.overwrite = None;
-                    }
-                });
+    }
+
+    fn transfer_controls(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            if ui.button("Import…").clicked()
+                && let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Filter sets", &["json"])
+                    .pick_file()
+            {
+                self.import_file(&path);
             }
-            let names: Vec<_> = self.settings.sets.keys().cloned().collect();
-            for name in names {
-                ui.horizontal(|ui| {
-                    if ui.button(&name).clicked() {
-                        self.draft = None;
-                        self.apply_rules(self.settings.sets[&name].clone());
-                    }
-                    if ui.small_button("Delete").clicked() {
-                        self.settings.sets.remove(&name);
-                        self.save_settings();
-                    }
-                });
+            if ui
+                .add_enabled(
+                    !self.settings.sets.is_empty(),
+                    egui::Button::new("Export all…"),
+                )
+                .clicked()
+            {
+                self.export_file(None);
             }
         });
+        if let Some(incoming) = &self.pending_import {
+            let names = incoming.conflicts(&self.settings).join(", ");
+            ui.label(format!("Replace saved sets with the same name? {names}"));
+            ui.horizontal(|ui| {
+                if ui.button("Replace and import").clicked() {
+                    self.confirm_import();
+                }
+                if ui.button("Cancel").clicked() {
+                    self.pending_import = None;
+                }
+            });
+        }
+    }
+
+    pub(super) fn import_file(&mut self, path: &std::path::Path) {
+        self.pending_import = None;
+        match FilterSets::read(path) {
+            Ok(incoming) => {
+                let can_import = incoming.conflicts(&self.settings).is_empty();
+                self.pending_import = Some(incoming);
+                if can_import {
+                    self.confirm_import();
+                }
+            }
+            Err(error) => self.message = format!("Import failed: {error}"),
+        }
+    }
+
+    pub(super) fn confirm_import(&mut self) {
+        let Some(incoming) = self.pending_import.take() else {
+            return;
+        };
+        let count = incoming.names().count();
+        let Some(path) = &self.settings_path else {
+            self.message = "Settings directory unavailable".into();
+            return;
+        };
+        self.message = match self.settings.import_sets(incoming, path) {
+            Ok(()) => format!("Imported {count} filter set(s)"),
+            Err(error) => format!("Import failed: {error}"),
+        };
+    }
+
+    fn export_file(&mut self, name: Option<&str>) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Filter sets", &["json"])
+            .set_file_name("log-lens-filters.json")
+            .save_file()
+        else {
+            return;
+        };
+        if self
+            .log
+            .as_ref()
+            .is_some_and(|log| same_file::is_same_file(log.path(), &path).unwrap_or(false))
+            || self
+                .settings_path
+                .as_ref()
+                .is_some_and(|settings| same_file::is_same_file(settings, &path).unwrap_or(false))
+        {
+            self.message = "Choose another export destination".into();
+            return;
+        }
+        self.message = match self.settings.export_sets(&path, name) {
+            Ok(()) => format!("Exported to {}", path.display()),
+            Err(error) => format!("Export failed: {error}"),
+        };
     }
 
     fn save_set(&mut self, name: String, filters: Vec<Filter>) {
@@ -231,7 +395,7 @@ impl Viewer {
         ui.add(
             egui::TextEdit::singleline(&mut draft.pattern)
                 .hint_text("Pattern")
-                .desired_width(f32::INFINITY),
+                .desired_width(180.),
         );
         ui.horizontal(|ui| {
             ui.checkbox(&mut draft.regex, "Regex");

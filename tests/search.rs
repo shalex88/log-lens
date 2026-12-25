@@ -2,6 +2,22 @@ use log_lens::{Log, Progress, Projection, Search, View};
 use std::io::Write;
 
 #[test]
+fn marker_positions_follow_filtered_order_and_coalesce_dense_hits() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    for i in 0..1000 {
+        writeln!(file, "error {i}").unwrap();
+    }
+    let log = Log::open(file.path()).unwrap();
+    let view = Projection::new(1000, &[99, 100, 900], View::Matches);
+    let search = Search::find(&log, &view, "error", false, &Progress::default()).unwrap();
+    assert_eq!(search.marker_pixels(&view, 101), [0, 50, 100]);
+    let view = Projection::new(1000, &[], View::All);
+    let dense = Search::find(&log, &view, "error", false, &Progress::default()).unwrap();
+    assert_eq!(dense.marker_pixels(&view, 5), [0, 1, 2, 3, 4]);
+    assert!(dense.marker_pixels(&view, 0).is_empty());
+}
+
+#[test]
 fn searches_visible_occurrences_and_wraps_in_both_directions() {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     write!(file, "retry RETRY\nretry\nretry").unwrap();

@@ -4,6 +4,7 @@ context: |
   Log Lens is a desktop tool for investigating local text logs.
   Use idiomatic Rust for Linux and Windows. Specify behavior and acceptance scenarios for both platforms.
   Use OpenSpec for spec-driven development and Superpowers for design review, implementation planning, and test-driven development.
+  Keep all planning, design, specification and task artifacts in OpenSpec. Use Superpowers as a process without creating separate files or documents.
 
 # Project context (optional)
 # Add only constraints that should guide OpenSpec artifacts and workflows.

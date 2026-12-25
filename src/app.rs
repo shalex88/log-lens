@@ -1,5 +1,5 @@
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Ui, pos2, vec2};
-use log_lens::{Filter, Job, Log, Projection, Rules, Search, Settings, View};
+use log_lens::{Filter, FilterSets, Job, Log, Projection, Rules, Search, Settings, View};
 use std::collections::BTreeSet;
 use std::io;
 use std::path::PathBuf;
@@ -15,6 +15,27 @@ fn accent([r, g, b]: [u8; 3]) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
+fn contrast(background: Color32) -> Color32 {
+    let linear = |byte: u8| {
+        let v = f32::from(byte) / 255.;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let luminance = 0.2126 * linear(background.r())
+        + 0.7152 * linear(background.g())
+        + 0.0722 * linear(background.b());
+    if luminance > 0.179 {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
+    }
+}
+
+const HIT: Color32 = Color32::from_rgb(255, 226, 103);
+const ACTIVE_HIT: Color32 = Color32::from_rgb(255, 146, 47);
 const ROW: f32 = 25.;
 const GUTTER: f32 = 102.;
 const BAR: f32 = 14.;
@@ -36,6 +57,7 @@ pub struct Viewer {
     draft: Option<(Option<usize>, Filter)>,
     set_name: String,
     overwrite: Option<String>,
+    pending_import: Option<FilterSets>,
     message: String,
     selected: usize,
     first: usize,
@@ -206,6 +228,7 @@ impl Viewer {
             egui::Panel::left("filters")
                 .default_size(254.)
                 .min_size(235.)
+                .max_size(350.)
                 .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::same(14)))
                 .show(ui, |ui| self.filter_panel(ui));
         }
@@ -258,7 +281,12 @@ impl Viewer {
             self.first = first_for(self.projection.row(self.selected).unwrap_or(0), total, page);
             self.reveal = false;
         }
-        let area = Rect::from_min_max(bounds.min, bounds.max - vec2(BAR, BAR));
+        let markers = if self.search.as_ref().is_some_and(|s| !s.is_empty()) {
+            9.
+        } else {
+            0.
+        };
+        let area = Rect::from_min_max(bounds.min, bounds.max - vec2(BAR + markers, BAR));
         let body = Rect::from_min_max(area.min + vec2(GUTTER, 0.), area.max);
         if ui.rect_contains_pointer(area) {
             let delta = ui.input(|i| i.smooth_scroll_delta);
@@ -271,9 +299,18 @@ impl Viewer {
         }
         self.first = self.first.min(max_first);
         let vertical = Rect::from_min_max(
-            pos2(area.right(), area.top()),
+            pos2(area.right() + markers, area.top()),
             pos2(bounds.right(), area.bottom()),
         );
+        if let Some(search) = &self.search
+            && !search.is_empty()
+        {
+            let track = Rect::from_min_max(
+                pos2(area.right(), area.top()),
+                pos2(vertical.left(), area.bottom()),
+            );
+            paint_markers(ui, track, search, &self.projection);
+        }
         if max_first > 0 {
             let mut value = self.first as f64;
             scrollbar(
@@ -300,9 +337,26 @@ impl Viewer {
         let galleys: Vec<_> = self
             .rows
             .iter()
-            .map(|(_, text)| painter.layout_no_wrap(text.clone(), font.clone(), ink))
+            .map(|(number, text)| {
+                let fill = self
+                    .rules
+                    .matching(text)
+                    .next()
+                    .map(|first| accent(self.filters[first].color));
+                let foreground = fill.map_or(ink, contrast);
+                let galley = if let Some(search) = &self.search {
+                    let job = highlight_line(search, *number, text, &font, foreground);
+                    painter.layout_job(job)
+                } else {
+                    painter.layout_no_wrap(text.clone(), font.clone(), foreground)
+                };
+                (galley, fill, foreground)
+            })
             .collect();
-        let width = galleys.iter().map(|g| g.size().x).fold(0., f32::max);
+        let width = galleys
+            .iter()
+            .map(|(g, _, _)| g.size().x)
+            .fold(0., f32::max);
         self.horizontal_limit = (width + 20. - body.width()).max(0.);
         if self.reveal_horizontal {
             self.reveal_horizontal = false;
@@ -339,7 +393,9 @@ impl Viewer {
             area.y_range(),
             ui.visuals().widgets.noninteractive.bg_stroke,
         );
-        for (index, ((number, text), galley)) in self.rows.iter().zip(galleys).enumerate() {
+        for (index, ((number, text), (galley, fill, foreground))) in
+            self.rows.iter().zip(galleys).enumerate()
+        {
             let rect = Rect::from_min_size(
                 area.min + vec2(0., index as f32 * ROW),
                 vec2(area.width(), ROW),
@@ -348,7 +404,9 @@ impl Viewer {
             if response.clicked() {
                 self.selected = *number;
             }
-            let background = if self.selected == *number {
+            let background = if let Some(fill) = fill {
+                fill
+            } else if self.selected == *number {
                 if ui.visuals().dark_mode {
                     Color32::from_rgb(34, 70, 87)
                 } else {
@@ -362,13 +420,18 @@ impl Viewer {
                 Color32::TRANSPARENT
             };
             ui.painter().rect_filled(rect, 0., background);
-            let mut hits = self.rules.matching(text);
-            if let Some(first) = hits.next() {
-                let color = accent(self.filters[first].color);
-                ui.painter()
-                    .rect_filled(Rect::from_min_size(rect.min, vec2(4., ROW)), 1., color);
-                let labels = std::iter::once(first)
-                    .chain(hits)
+            if fill.is_some() && self.selected == *number {
+                ui.painter().rect_stroke(
+                    rect,
+                    0.,
+                    egui::Stroke::new(1.5, foreground),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            if fill.is_some() && response.hovered() {
+                let labels = self
+                    .rules
+                    .matching(text)
                     .map(|index| self.filters[index].pattern.as_str())
                     .collect::<Vec<_>>()
                     .join(", ");
@@ -379,7 +442,7 @@ impl Viewer {
                 Align2::RIGHT_CENTER,
                 number,
                 FontId::monospace(12.),
-                ui.visuals().weak_text_color(),
+                fill.map_or(ui.visuals().weak_text_color(), contrast),
             );
             let marker = Rect::from_min_size(rect.min + vec2(6., 0.), vec2(20., ROW));
             let pin = ui.interact(marker, ui.scope_id().with(("pin", number)), Sense::click());
@@ -390,21 +453,10 @@ impl Viewer {
             let hovered = pin.hovered();
             pin.on_hover_text("Toggle bookmark");
             if self.bookmarks.contains(number) || hovered {
-                ui.painter()
-                    .circle_filled(marker.center(), 5., accent([25, 175, 150]));
-            }
-            if let Some(search) = &self.search
-                && search.current().is_some_and(|(line, _)| line == *number)
-                && let Some(hit) = search.range(text)
-            {
-                let prefix =
-                    painter.layout_no_wrap(text[..hit.start].to_owned(), font.clone(), ink);
-                let matched = painter.layout_no_wrap(text[hit].to_owned(), font.clone(), ink);
-                let x = body.left() + 8. - self.horizontal + prefix.size().x;
-                painter.rect_filled(
-                    Rect::from_min_size(pos2(x, rect.top() + 2.), vec2(matched.size().x, ROW - 4.)),
-                    2.,
-                    ui.visuals().warn_fg_color.gamma_multiply(0.42),
+                ui.painter().circle_filled(
+                    marker.center(),
+                    5.,
+                    fill.map_or(accent([25, 175, 150]), contrast),
                 );
             }
             painter.galley(
@@ -413,7 +465,7 @@ impl Viewer {
                     rect.center().y - galley.size().y / 2.,
                 ),
                 galley,
-                ink,
+                foreground,
             );
         }
         if let Some(number) = toggle {
@@ -421,6 +473,69 @@ impl Viewer {
         }
         Ok(())
     }
+}
+
+fn paint_markers(ui: &Ui, track: Rect, search: &Search, view: &Projection) {
+    let height = track.height().floor().max(1.) as usize;
+    let color = if ui.visuals().dark_mode {
+        HIT
+    } else {
+        Color32::from_rgb(185, 134, 0)
+    };
+    let painter = ui.painter_at(track);
+    for pixel in search.marker_pixels(view, height) {
+        let y = track.top() + pixel as f32;
+        painter.rect_filled(
+            Rect::from_min_size(pos2(track.left() + 2., y), vec2(5., 2.)),
+            0.,
+            color,
+        );
+    }
+    if let Some((line, _)) = search.current()
+        && let Some(row) = view.row(line)
+    {
+        let pixel = row * (height - 1) / view.len().saturating_sub(1).max(1);
+        let y = (track.top() + pixel as f32 - 2.)
+            .clamp(track.top(), (track.bottom() - 5.).max(track.top()));
+        painter.rect_filled(
+            Rect::from_min_size(pos2(track.left(), y), vec2(track.width(), 5.)),
+            1.,
+            ACTIVE_HIT,
+        );
+    }
+}
+
+fn highlight_line(
+    search: &Search,
+    number: usize,
+    text: &str,
+    font: &FontId,
+    ink: Color32,
+) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob {
+        break_on_newline: false,
+        ..Default::default()
+    };
+    let plain = egui::TextFormat::simple(font.clone(), ink);
+    let current = search.current();
+    let mut start = 0;
+    for (occurrence, range) in search.ranges(text).enumerate() {
+        if start < range.start {
+            job.append(&text[start..range.start], 0., plain.clone());
+        }
+        let mut format = egui::TextFormat::simple(font.clone(), Color32::BLACK);
+        format.background = if current == Some((number, occurrence)) {
+            ACTIVE_HIT
+        } else {
+            HIT
+        };
+        job.append(&text[range.clone()], 0., format);
+        start = range.end;
+    }
+    if start < text.len() {
+        job.append(&text[start..], 0., plain);
+    }
+    job
 }
 
 fn scrollbar(ui: &mut Ui, rect: Rect, value: &mut f64, limit: f64, page: f64, vertical: bool) {
