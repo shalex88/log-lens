@@ -370,11 +370,13 @@ impl Viewer {
             }
         });
         ui.separator();
+        self.saved_sets(ui);
         if filters.rows.is_empty() && self.draft.is_none() {
             ui.label("Add a text or regex filter to highlight or hide matching lines.");
         }
         let available = ui.available_width();
         egui::ScrollArea::vertical()
+            .id_salt("filter_list")
             .max_width(available)
             .show(ui, |ui| {
                 let mut remove = None;
@@ -458,51 +460,77 @@ impl Viewer {
                     self.apply_rules(filters.clone());
                 }
                 self.editor(ui, &mut filters);
-                ui.add_space(12.);
-                ui.strong("Saved sets");
-                self.transfer_controls(ui);
-                let can_save =
-                    self.pending.is_none() && filters.rows.iter().any(|row| filters.checked(row));
-                ui.horizontal(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.set_name)
-                            .hint_text("Set name")
-                            .desired_width(136.),
-                    );
-                    if ui
-                        .add_enabled(
-                            !self.set_name.trim().is_empty() && can_save,
-                            egui::Button::new("Save"),
-                        )
-                        .clicked()
-                    {
-                        let name = self.set_name.trim().to_owned();
-                        if self.settings.sets.contains_key(&name) {
-                            self.overwrite = Some(name);
-                        } else {
-                            self.save_set(&name, SetSave::Checked);
+            });
+    }
+
+    fn saved_sets(&mut self, ui: &mut Ui) {
+        let max_height = ui.available_height() * 0.5;
+        let bottom = ui.max_rect().bottom();
+        let panel = egui::Panel::bottom("saved_sets")
+            .frame(egui::Frame::NONE)
+            .resizable(false)
+            .show_separator_line(false)
+            .min_size(0.)
+            .max_size(max_height)
+            .default_size(max_height)
+            .show(ui, |ui| {
+                ui.set_max_height(max_height);
+                egui::ScrollArea::vertical()
+                    .id_salt("set_list")
+                    .show(ui, |ui| {
+                        ui.separator();
+                        ui.strong("Saved sets");
+                        self.transfer_controls(ui);
+                        let can_save = self.pending.is_none()
+                            && self
+                                .filters
+                                .rows
+                                .iter()
+                                .any(|row| self.filters.checked(row));
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.set_name)
+                                    .hint_text("Set name")
+                                    .desired_width(136.),
+                            );
+                            if ui
+                                .add_enabled(
+                                    !self.set_name.trim().is_empty() && can_save,
+                                    egui::Button::new("Save"),
+                                )
+                                .clicked()
+                            {
+                                let name = self.set_name.trim().to_owned();
+                                if self.settings.sets.contains_key(&name) {
+                                    self.overwrite = Some(name);
+                                } else {
+                                    self.save_set(&name, SetSave::Checked);
+                                }
+                            }
+                        });
+                        if let Some(name) = self.overwrite.clone() {
+                            ui.label(format!("Replace {name}?"));
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .add_enabled(can_save, egui::Button::new("Replace"))
+                                    .clicked()
+                                {
+                                    self.save_set(&name, SetSave::Checked);
+                                }
+                                if ui.button("Cancel").clicked() {
+                                    self.overwrite = None;
+                                }
+                            });
                         }
-                    }
-                });
-                if let Some(name) = self.overwrite.clone() {
-                    ui.label(format!("Replace {name}?"));
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add_enabled(can_save, egui::Button::new("Replace"))
-                            .clicked()
-                        {
-                            self.save_set(&name, SetSave::Checked);
-                        }
-                        if ui.button("Cancel").clicked() {
-                            self.overwrite = None;
+                        let names: Vec<_> = self.settings.sets.keys().cloned().collect();
+                        for name in names {
+                            self.set_controls(ui, &name);
                         }
                     });
-                }
-                let names: Vec<_> = self.settings.sets.keys().cloned().collect();
-                for name in names {
-                    self.set_controls(ui, &name);
-                }
             });
+        if (panel.response.rect.bottom() - bottom).abs() > 1. {
+            ui.ctx().request_discard("Fit saved sets to their contents");
+        }
     }
 
     fn set_controls(&mut self, ui: &mut Ui, name: &str) {

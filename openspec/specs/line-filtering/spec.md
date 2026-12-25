@@ -110,6 +110,11 @@ The viewer SHALL save, load and delete named sets locally. Saving SHALL include 
 - **WHEN** rows have different pattern options or set names
 - **THEN** the membership labels share the right edge and long names truncate within the available space
 
+#### Scenario: Keep saved sets in reach
+- **WHEN** the user adds filters or resizes the window
+- **THEN** the entire Saved sets section stays anchored to the bottom of the sidebar
+- **AND** overflowing filters and saved sets can be scrolled independently
+
 ### Requirement: Exchange filter sets
 The viewer SHALL export one named filter set or all saved sets to a versioned JSON file and import them from a chosen file. Import SHALL validate the entire file before saving, retain unrelated sets and ask before replacing conflicting names. Export SHALL include only names and filter definitions. A single set export SHALL suggest the set name followed by `-set.json`, replacing characters invalid in filenames with underscores.
 

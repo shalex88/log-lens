@@ -322,10 +322,11 @@ fn set_names_align_to_the_right_of_filter_details() {
         output
             .shapes
             .iter()
-            .find_map(|shape| match &shape.shape {
+            .filter_map(|shape| match &shape.shape {
                 egui::Shape::Text(text) if text.galley.job.text == name => Some(text),
                 _ => None,
             })
+            .min_by(|a, b| a.pos.y.total_cmp(&b.pos.y))
             .unwrap()
     };
     for name in ["Web", &long_name] {
@@ -338,6 +339,76 @@ fn set_names_align_to_the_right_of_filter_details() {
         );
     }
     assert!(label(&long_name).galley.elided);
+}
+
+#[test]
+fn saved_sets_stay_at_the_bottom_as_filters_grow() {
+    let mut app = Viewer::default();
+    app.settings
+        .sets
+        .insert("Web".into(), vec![Filter::new("error")]);
+    let ctx = egui::Context::default();
+    let draw = |app: &mut Viewer, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(240., 400.))),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| app.filter_panel(ui));
+        output.textures_delta.clear();
+        output
+    };
+    let bounds = |output: &egui::FullOutput, name: &str| {
+        output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == name => {
+                    Some(text.galley.rect.translate(text.pos.to_vec2()))
+                }
+                _ => None,
+            })
+            .unwrap()
+    };
+    draw(&mut app, vec![]);
+    let before = draw(&mut app, vec![]);
+    assert!(bounds(&before, "Web").bottom() > 380.);
+    app.apply_rules(
+        (0..25)
+            .map(|i| Filter::new(i.to_string()))
+            .collect::<Vec<_>>(),
+    );
+    let after = draw(&mut app, vec![]);
+    assert_eq!(bounds(&before, "Saved sets"), bounds(&after, "Saved sets"));
+    assert_eq!(bounds(&before, "Web"), bounds(&after, "Web"));
+    for i in 0..20 {
+        app.settings
+            .sets
+            .insert(format!("Set {i}"), vec![Filter::new("error")]);
+    }
+    let crowded = draw(&mut app, vec![]);
+    let scroll = |app: &mut Viewer, y| {
+        draw(
+            app,
+            vec![
+                egui::Event::PointerMoved(pos2(100., y)),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    source: egui::MouseWheelSource::Unknown,
+                    phase: egui::TouchPhase::Move,
+                    delta: vec2(0., -6.),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        draw(app, vec![])
+    };
+    let filter_scroll = scroll(&mut app, 100.);
+    assert!(bounds(&filter_scroll, "2").top() < bounds(&crowded, "2").top());
+    assert_eq!(bounds(&filter_scroll, "Set 0"), bounds(&crowded, "Set 0"));
+    let set_scroll = scroll(&mut app, 320.);
+    assert!(bounds(&set_scroll, "Set 0").top() < bounds(&filter_scroll, "Set 0").top());
+    assert_eq!(bounds(&set_scroll, "2"), bounds(&filter_scroll, "2"));
 }
 
 #[test]
