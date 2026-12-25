@@ -157,7 +157,8 @@ impl Viewer {
             ui.strong("Filters");
             ui.add_space(8.);
             if ui.button("+ Add").clicked() {
-                let mut draft = Filter::new("");
+                let mut draft = Filter::new(&self.query);
+                draft.case_sensitive = self.case;
                 draft.color = COLORS[filters.len() % COLORS.len()];
                 self.draft = Some((None, draft));
             }

@@ -2,6 +2,58 @@ use super::*;
 use std::io::Write;
 
 #[test]
+fn add_filter_copies_the_current_find_text_and_case_setting() {
+    for (query, case) in [("CPU", true), ("[retry].", false), ("", false), ("", true)] {
+        let mut app = Viewer {
+            sidebar: true,
+            query: query.to_owned(),
+            case,
+            ..Viewer::default()
+        };
+        let ctx = egui::Context::default();
+        let mut draw = |events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1000., 640.))),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+            output.textures_delta.clear();
+            output
+        };
+        let output = draw(vec![]);
+        let add = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == "+ Add" => {
+                    Some(text.pos + text.galley.size() / 2.)
+                }
+                _ => None,
+            })
+            .unwrap();
+        let button = |pressed| egui::Event::PointerButton {
+            pos: add,
+            pressed,
+            button: egui::PointerButton::Primary,
+            modifiers: egui::Modifiers::NONE,
+        };
+        draw(vec![egui::Event::PointerMoved(add), button(true)]);
+        draw(vec![button(false)]);
+        let (index, draft) = app.draft.as_mut().unwrap();
+        assert_eq!(*index, None);
+        assert_eq!(draft.pattern, query);
+        assert_eq!(draft.case_sensitive, case);
+        assert!(!draft.regex);
+        draft.pattern.push('!');
+        draft.case_sensitive = !case;
+        assert_eq!(app.query, query);
+        assert_eq!(app.case, case);
+        assert!(app.filters.is_empty());
+    }
+}
+
+#[test]
 fn saved_set_names_leave_room_for_the_log() {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     writeln!(file, "error").unwrap();

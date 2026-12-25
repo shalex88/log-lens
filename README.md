@@ -17,7 +17,7 @@ The executable is in `target/release` by default. The build matrix runs formatti
 
 ## Using the viewer
 
-Open a file with the picker, drop a single file onto the window or pass a path with `cargo run --locked -- test.log`. Add a text or regex rule in Filters, then choose All, Matches or Context. The first matching rule supplies the full line background. Drag the dotted handle beside a rule to change its priority. The same colors appear beside the vertical scrollbar, including for offscreen lines. Hover over the row for the full list of matching rules. Save a named set to reuse it with other files.
+Open a file with the picker, drop a single file onto the window or pass a path with `cargo run --locked -- test.log`. Click **+ Add** in Filters to start a rule with the current **Find in view** text and **Match case** setting. Edit the pattern or enable Regex before choosing Apply, then switch between All, Matches and Context. The first matching rule supplies the full line background. Drag the dotted handle beside a rule to change its priority. The same colors appear beside the vertical scrollbar, including for offscreen lines. Hover over the row for the full list of matching rules. Save a named set to reuse it with other files.
 
 Under Saved sets, choose Export beside a set or Export all to write a version 1 JSON file. Import validates every rule and asks before replacing existing names. These files contain filter definitions only.
 
@@ -33,7 +33,7 @@ Find in view highlights every occurrence in the current view. Yellow highlights 
 
 ## Verification
 
-The current release was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (35 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
+The current release was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (36 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
 
 | Capability | Result on both platforms |
 | --- | --- |
@@ -52,4 +52,4 @@ cargo test --release --locked --bin log-lens -- large_log --ignored --nocapture
 
 ## Development
 
-OpenSpec tracks the [initial viewer](openspec/changes/archive/2026-12-25-add-desktop-log-viewer/tasks.md), [filter and search improvements](openspec/changes/archive/2026-12-25-improve-filter-and-search-workflow/tasks.md) and [filter markers](openspec/changes/archive/2026-12-25-show-filter-scrollbar-markers/tasks.md). The optional local sample `test.log` is excluded from version control and packaging.
+OpenSpec tracks the [initial viewer](openspec/changes/archive/2026-12-25-add-desktop-log-viewer/tasks.md), [filter and search improvements](openspec/changes/archive/2026-12-25-improve-filter-and-search-workflow/tasks.md), [filter markers](openspec/changes/archive/2026-12-25-show-filter-scrollbar-markers/tasks.md) and [search-to-filter copying](openspec/changes/archive/2026-12-25-prefill-filter-from-find/tasks.md). The optional local sample `test.log` is excluded from version control and packaging.
