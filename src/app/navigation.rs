@@ -1,0 +1,228 @@
+use super::*;
+use log_lens::{Bookmarks, Search, Theme};
+
+impl Viewer {
+    pub(super) fn jump(&mut self, number: usize) {
+        let total = self.log.as_ref().map_or(0, |log| log.len());
+        if number == 0 || number > total {
+            self.message = format!("Enter a line from 1 to {total}");
+            return;
+        }
+        self.message.clear();
+        self.selected = number;
+        if self.projection.row(number).is_none() {
+            self.view = View::All;
+            self.rebuild_view();
+        }
+        self.reveal = true;
+        self.horizontal = 0.;
+    }
+
+    pub(super) fn restore_bookmarks(&mut self) {
+        self.bookmarks.clear();
+        let Some(log) = &self.log else { return };
+        if let Some(saved) = self.settings.bookmarks.get(log.path()) {
+            if saved.digest == log.digest().to_hex().as_str() {
+                self.bookmarks = saved
+                    .lines
+                    .iter()
+                    .copied()
+                    .filter(|n| *n > 0 && *n <= log.len())
+                    .collect();
+            } else {
+                self.message =
+                    "The file changed. Bookmarks from the previous version were skipped.".into();
+            }
+        }
+    }
+
+    pub(super) fn toggle_bookmark(&mut self, number: usize) {
+        let Some(log) = &self.log else { return };
+        if number == 0 || number > log.len() {
+            return;
+        }
+        if !self.bookmarks.remove(&number) {
+            self.bookmarks.insert(number);
+        }
+        self.settings.bookmarks.insert(
+            log.path().to_owned(),
+            Bookmarks {
+                digest: log.digest().to_hex().to_string(),
+                lines: self.bookmarks.clone(),
+            },
+        );
+        self.save_settings();
+    }
+
+    pub(super) fn start_search(&mut self, resume: bool) {
+        self.search_job.cancel();
+        self.anchor = if resume {
+            self.search
+                .as_ref()
+                .and_then(Search::current)
+                .or(self.anchor)
+        } else {
+            None
+        };
+        self.search = None;
+        if self.query.is_empty() {
+            return;
+        }
+        let Some(log) = self.log.clone() else { return };
+        let query = self.query.clone();
+        let case = self.case;
+        let projection = self.projection.clone();
+        self.search_job
+            .start(move |progress| Search::find(&log, &projection, &query, case, progress));
+    }
+
+    pub(super) fn finish_search(&mut self, result: io::Result<Search>) {
+        match result {
+            Ok(mut search) => {
+                if let Some((line, offset)) = self.anchor.take() {
+                    search.resume(line, offset);
+                }
+                self.search = Some(search);
+                self.reveal_hit();
+            }
+            Err(error) => self.message = format!("Search failed: {error}"),
+        }
+    }
+
+    fn reveal_hit(&mut self) {
+        if let Some((line, _)) = self.search.as_ref().and_then(Search::current) {
+            self.selected = line;
+            self.reveal = true;
+            self.reveal_horizontal = true;
+        }
+    }
+
+    fn step(&mut self, backwards: bool) {
+        if let Some(search) = &mut self.search {
+            self.message = if search.step(backwards) {
+                "Search wrapped".into()
+            } else {
+                String::new()
+            };
+            self.reveal_hit();
+        }
+    }
+
+    pub(super) fn navigation(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            let query = ui.add(
+                egui::TextEdit::singleline(&mut self.query)
+                    .id(egui::Id::unique("find"))
+                    .desired_width(165.)
+                    .hint_text("Find in view"),
+            );
+            let case = ui.checkbox(&mut self.case, "Match case");
+            if query.changed() || case.changed() {
+                self.start_search(false);
+            }
+            if let Some(search) = &self.search {
+                let count = search.len();
+                ui.label(if count == 0 {
+                    "No hits".to_owned()
+                } else {
+                    format!("{} / {count}", search.position() + 1)
+                });
+            }
+            if ui
+                .button("Previous")
+                .on_hover_text("Previous hit · Shift+F3")
+                .clicked()
+            {
+                self.step(true);
+            }
+            if ui.button("Next").on_hover_text("Next hit · F3").clicked() {
+                self.step(false);
+            }
+            ui.separator();
+            let line = ui.add(
+                egui::TextEdit::singleline(&mut self.line_input)
+                    .id(egui::Id::unique("line"))
+                    .desired_width(80.)
+                    .hint_text("Line"),
+            );
+            if ui.button("Go").clicked()
+                || (line.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+            {
+                self.jump(self.line_input.trim().parse().unwrap_or(0));
+            }
+            if ui
+                .button("Mark line")
+                .on_hover_text("Toggle bookmark · Ctrl+B")
+                .clicked()
+            {
+                self.toggle_bookmark(self.selected);
+            }
+            ui.menu_button(format!("Bookmarks ({})", self.bookmarks.len()), |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(300.)
+                    .show(ui, |ui| {
+                        for n in self.bookmarks.clone() {
+                            if ui.button(format!("Line {n}")).clicked() {
+                                self.jump(n);
+                                ui.close();
+                            }
+                        }
+                    });
+            });
+        });
+    }
+
+    pub(super) fn theme(&mut self, ui: &mut Ui) {
+        let old = self.settings.theme;
+        egui::ComboBox::from_id_salt("theme")
+            .selected_text(format!("{old:?}"))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.settings.theme, Theme::System, "System");
+                ui.selectable_value(&mut self.settings.theme, Theme::Light, "Light");
+                ui.selectable_value(&mut self.settings.theme, Theme::Dark, "Dark");
+            });
+        if old != self.settings.theme {
+            self.save_settings();
+        }
+        self.apply_theme(ui.ctx());
+    }
+
+    pub(super) fn apply_theme(&self, ctx: &egui::Context) {
+        let theme = match self.settings.theme {
+            Theme::Light => egui::Theme::Light,
+            Theme::Dark => egui::Theme::Dark,
+            Theme::System => ctx.system_theme().unwrap_or(egui::Theme::Light),
+        };
+        if ctx.theme() != theme {
+            ctx.set_theme(theme);
+        }
+    }
+
+    pub(super) fn shortcuts(&mut self, ui: &mut Ui) {
+        use egui::{Key, Modifiers};
+        let shortcut = |key| ui.input_mut(|i| i.consume_key(Modifiers::CTRL, key));
+        if shortcut(Key::O) {
+            self.pick_file();
+        }
+        if shortcut(Key::F) {
+            ui.memory_mut(|m| m.request_focus(egui::Id::unique("find")));
+        }
+        if shortcut(Key::G) {
+            ui.memory_mut(|m| m.request_focus(egui::Id::unique("line")));
+        }
+        if shortcut(Key::B) {
+            self.toggle_bookmark(self.selected);
+        }
+        if ui.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::F3)) {
+            self.step(true);
+        } else if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F3)) {
+            self.step(false);
+        }
+    }
+
+    pub(super) fn pick_file(&mut self) {
+        if let Some(path) = rfd::FileDialog::new().pick_file() {
+            self.open(path);
+        }
+    }
+}

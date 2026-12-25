@@ -1,0 +1,21 @@
+[package]
+name = "log-lens"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Desktop viewer for large local text logs"
+exclude = ["test.log", "openspec/", "docs/"]
+
+[dependencies]
+blake3 = { version = "1.8", features = ["pure"] }
+eframe = { version = "0.38.1", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+regex = "1.12"
+rfd = "0.18"
+same-file = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+directories = "6"
+
+[profile.dev]
+debug = 0
