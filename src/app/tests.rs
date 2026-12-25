@@ -715,6 +715,57 @@ fn large_log() {
 }
 
 #[test]
+fn filter_actions_fit_beside_a_long_pattern_and_target_the_correct_rule() {
+    let mut app = Viewer::default();
+    let mut long = Filter::new("message ".repeat(40));
+    long.hide = true;
+    app.apply_rules(vec![Filter::new("CPU"), long.clone()]);
+    let ctx = egui::Context::default();
+    let draw = |app: &mut Viewer, events: Vec<egui::Event>| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                ui.set_width(207.);
+                ui.spacing_mut().item_spacing = vec2(8., 6.);
+                app.filter_panel(ui);
+            },
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let output = draw(&mut app, vec![]);
+    let second_row = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == "Hide" => {
+                Some(text.pos.y + text.galley.size().y / 2.)
+            }
+            _ => None,
+        })
+        .unwrap();
+    let click = |app: &mut Viewer, x| {
+        let pos = pos2(x, second_row);
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            pressed,
+            button: egui::PointerButton::Primary,
+            modifiers: egui::Modifiers::NONE,
+        };
+        draw(app, vec![egui::Event::PointerMoved(pos), button(true)]);
+        draw(app, vec![button(false)]);
+    };
+    click(&mut app, 167.);
+    assert_eq!(app.draft, Some((Some(1), long)));
+    click(&mut app, 196.);
+    assert!(app.draft.is_none());
+    assert_eq!(app.filters, [Filter::new("CPU")]);
+}
+
+#[test]
 fn dragging_the_handle_reorders_only_on_a_valid_drop() {
     let mut app = Viewer {
         sidebar: true,

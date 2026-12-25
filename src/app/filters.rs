@@ -1,5 +1,66 @@
 use super::*;
 
+fn action_button(
+    ui: &mut Ui,
+    label: &str,
+    draw: impl FnOnce(&egui::Painter, egui::Pos2, egui::Stroke),
+) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(22., 22.), Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::accesskit::Role::Button, ui.is_enabled(), label)
+    });
+    let visuals = ui.style().interact(&response);
+    if response.hovered() || response.has_focus() || response.is_pointer_button_down_on() {
+        ui.painter().rect_filled(rect, 4., visuals.weak_bg_fill);
+    }
+    draw(
+        ui.painter(),
+        rect.center(),
+        egui::Stroke::new(1.5, visuals.fg_stroke.color),
+    );
+    response.on_hover_text(label).clicked()
+}
+
+fn pencil(painter: &egui::Painter, center: egui::Pos2, stroke: egui::Stroke) {
+    painter.add(egui::Shape::closed_line(
+        vec![
+            center + vec2(-6., 6.),
+            center + vec2(-5., 2.),
+            center + vec2(3., -6.),
+            center + vec2(6., -3.),
+            center + vec2(-2., 5.),
+        ],
+        stroke,
+    ));
+    painter.line_segment([center + vec2(1., -4.), center + vec2(4., -1.)], stroke);
+}
+
+fn trash(painter: &egui::Painter, center: egui::Pos2, stroke: egui::Stroke) {
+    let point = |x, y| center + vec2(x, y);
+    painter.line_segment([point(-6., -4.), point(6., -4.)], stroke);
+    painter.add(egui::Shape::line(
+        vec![
+            point(-2., -4.),
+            point(-2., -6.),
+            point(2., -6.),
+            point(2., -4.),
+        ],
+        stroke,
+    ));
+    painter.add(egui::Shape::line(
+        vec![
+            point(-5., -4.),
+            point(-4., 6.),
+            point(4., 6.),
+            point(5., -4.),
+        ],
+        stroke,
+    ));
+    for x in [-1.5, 1.5] {
+        painter.line_segment([point(x, -1.), point(x, 3.)], stroke);
+    }
+}
+
 fn drag_handle(ui: &mut Ui, index: usize) {
     let (rect, response) = ui.allocate_exact_size(vec2(18., 24.), Sense::drag());
     response.dnd_set_drag_payload(index);
@@ -151,6 +212,27 @@ impl Viewer {
         }
     }
 
+    fn filter_actions(&mut self, ui: &mut Ui, index: usize, rule: &Filter) -> bool {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let remove = action_button(ui, "Remove", trash);
+            let edit = action_button(ui, "Edit", pencil);
+            let pattern = egui::Button::new(rule.label())
+                .truncate()
+                .sense(Sense::click_and_drag());
+            let label = ui
+                .with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(pattern)
+                })
+                .inner;
+            label.dnd_set_drag_payload(index);
+            if edit || label.clicked() {
+                self.draft = Some((Some(index), rule.clone()));
+            }
+            remove
+        })
+        .inner
+    }
+
     pub(super) fn filter_panel(&mut self, ui: &mut Ui) {
         let mut filters = self.pending.as_ref().unwrap_or(&self.filters).clone();
         let mut changed = false;
@@ -186,28 +268,14 @@ impl Viewer {
                                 let (_, swatch) = ui.allocate_space(vec2(12., 12.));
                                 ui.painter().rect_filled(swatch, 3., color);
                             }
-                            let label = ui.add(
-                                egui::Button::new(rule.label())
-                                    .truncate()
-                                    .sense(Sense::click_and_drag()),
-                            );
-                            label.dnd_set_drag_payload(index);
-                            if label.clicked() {
-                                self.draft = Some((Some(index), rule.clone()));
+                            if self.filter_actions(ui, index, rule) {
+                                remove = Some(index);
                             }
                         });
                         ui.horizontal(|ui| {
                             ui.small(if rule.regex { "Regex" } else { "Text" });
                             if rule.case_sensitive {
                                 ui.small("Aa");
-                            }
-                        });
-                        ui.horizontal(|ui| {
-                            if ui.small_button("Edit").clicked() {
-                                self.draft = Some((Some(index), rule.clone()));
-                            }
-                            if ui.small_button("Remove").clicked() {
-                                remove = Some(index);
                             }
                         });
                         ui.separator();

@@ -30,7 +30,7 @@ The executable is in `target/release` by default. The build matrix runs formatti
 
 ## Using the viewer
 
-Open a file with the picker, drop a single file onto the window or pass a path with `cargo run --locked -- test.log`. Click **+ Add** in Filters to start a rule with the current **Find in view** text, **Regex** and **Match case** settings. Edit the pattern or enable Regex before choosing Apply, then switch between All, Matches and Context. Check **Hide matching lines** to exclude a pattern from every view, including surrounding context and search. Hiding takes priority over highlighting. Disable the rule to restore the lines. The first matching highlight rule supplies the full line background. Drag the dotted handle beside a rule to change its priority. The same colors appear beside the vertical scrollbar, including for offscreen lines. Hover over the row for the full list of matching rules. Save a named set to reuse it with other files.
+Open a file with the picker, drop a single file onto the window or pass a path with `cargo run --locked -- test.log`. Click **+ Add** in Filters to start a rule with the current **Find in view** text, **Regex** and **Match case** settings. Edit the pattern or enable Regex before choosing Apply, then switch between All, Matches and Context. Check **Hide matching lines** to exclude a pattern from every view, including surrounding context and search. Hiding takes priority over highlighting. Disable the rule to restore the lines. The first matching highlight rule supplies the full line background. Use the pencil or trash icon at the right end of a filter row to edit or remove it. Drag the dotted handle beside a rule to change its priority. The same colors appear beside the vertical scrollbar, including for offscreen lines. Hover over the row for the full list of matching rules. Save a named set to reuse it with other files.
 
 Check **Invert match** to apply a filter to lines that lack the pattern. For example, an inverted `CPU` filter highlights lines without `CPU`. Also check **Hide matching lines** to keep only lines containing `CPU`. Inversion works with text and regex, respects Match case and appears as `NOT` in the filter list.
 
@@ -49,7 +49,7 @@ Drag across text in a log line and press **Ctrl+F** to search for that exact tex
 
 ## Verification
 
-The current build was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (47 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
+The current build was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (48 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
 
 | Capability | Result on both platforms |
 | --- | --- |
