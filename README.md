@@ -2,6 +2,19 @@
 
 A desktop viewer for local text logs on Linux and Windows.
 
+## Download
+
+Get the latest 64-bit build from [GitHub Releases](https://github.com/shalex88/log-lens/releases/latest).
+
+- **Windows** — Extract the ZIP and open `log-lens.exe`.
+- **Linux** — Extract the `.tar.gz` archive and run `./log-lens` in the extracted directory. The build targets Ubuntu 24.04 and requires a graphical desktop with OpenGL and a file chooser portal.
+
+To check the download, compare its SHA-256 hash against the matching filename in `SHA256SUMS`. Use `Get-FileHash <filename>` in PowerShell or `sha256sum <filename>` on Linux.
+
+## Publishing a release
+
+Update the version in `Cargo.toml` and `Cargo.lock`, commit the changes and push a matching tag such as `v1.0.0`. GitHub Actions publishes the two archives and checksums after both builds pass.
+
 ## Build and run
 
 Install Rust 1.95 or newer. On Windows use a working Rust toolchain with its linker. On Linux install the Wayland, XKB and OpenGL development packages and a desktop file portal.
