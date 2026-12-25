@@ -26,6 +26,7 @@ Drag across text in a log line and press **Ctrl+F** to search for that exact tex
 | Shortcut | Action |
 | --- | --- |
 | Ctrl+O | Open a file |
+| Ctrl+C | Copy selected text to the system clipboard |
 | Ctrl+F | Search selected log text, or focus Find in view if nothing is selected |
 | F3 / Shift+F3 | Next / previous occurrence |
 | Ctrl+G | Focus the line number field |
@@ -33,7 +34,7 @@ Drag across text in a log line and press **Ctrl+F** to search for that exact tex
 
 ## Verification
 
-The current release was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (45 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
+The current release was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (46 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
 
 | Capability | Result on both platforms |
 | --- | --- |
@@ -52,4 +53,4 @@ cargo test --release --locked --bin log-lens -- large_log --ignored --nocapture
 
 ## Development
 
-OpenSpec tracks the [initial viewer](openspec/changes/archive/2026-12-25-add-desktop-log-viewer/tasks.md), [filter and search improvements](openspec/changes/archive/2026-12-25-improve-filter-and-search-workflow/tasks.md), [filter markers](openspec/changes/archive/2026-12-25-show-filter-scrollbar-markers/tasks.md), [search-to-filter copying](openspec/changes/archive/2026-12-25-prefill-filter-from-find/tasks.md), [hiding lines](openspec/changes/archive/2026-12-25-hide-matching-lines/tasks.md), [regex search](openspec/changes/archive/2026-12-25-regex-find-in-view/tasks.md) and [finding selected text](openspec/changes/archive/2026-12-25-find-selected-text/tasks.md). The optional local sample `test.log` is excluded from version control and packaging.
+OpenSpec tracks the [initial viewer](openspec/changes/archive/2026-12-25-add-desktop-log-viewer/tasks.md), [filter and search improvements](openspec/changes/archive/2026-12-25-improve-filter-and-search-workflow/tasks.md), [filter markers](openspec/changes/archive/2026-12-25-show-filter-scrollbar-markers/tasks.md), [search-to-filter copying](openspec/changes/archive/2026-12-25-prefill-filter-from-find/tasks.md), [hiding lines](openspec/changes/archive/2026-12-25-hide-matching-lines/tasks.md), [regex search](openspec/changes/archive/2026-12-25-regex-find-in-view/tasks.md), [finding selected text](openspec/changes/archive/2026-12-25-find-selected-text/tasks.md) and [copying selected text](openspec/changes/archive/2026-12-25-copy-selected-log-text/tasks.md). The optional local sample `test.log` is excluded from version control and packaging.

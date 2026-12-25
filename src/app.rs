@@ -441,6 +441,11 @@ impl Viewer {
                 && body.contains(start)
             {
                 self.selected = *number;
+                ui.memory_mut(|memory| {
+                    if let Some(id) = memory.focused() {
+                        memory.surrender_focus(id);
+                    }
+                });
                 self.text_selection =
                     Some((*number, egui::text::CCursorRange::one(cursor_at(start))));
             }

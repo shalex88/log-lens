@@ -413,6 +413,12 @@ fn drag_text_then_find_uses_the_exact_selection() {
     );
     draw(&mut app, vec![egui::Event::PointerMoved(end)]);
     draw(&mut app, vec![button(end, false)]);
+    let copy = draw(&mut app, vec![egui::Event::Copy]);
+    assert_eq!(
+        copy.platform_output.commands,
+        [egui::OutputCommand::CopyText(word.into())]
+    );
+    assert_eq!(app.query, "old");
     let find = egui::Event::Key {
         key: egui::Key::F,
         physical_key: None,
@@ -431,6 +437,44 @@ fn drag_text_then_find_uses_the_exact_selection() {
     app.query = "keep".into();
     draw(&mut app, vec![find]);
     assert_eq!(app.query, "keep");
+    let empty = draw(&mut app, vec![egui::Event::Copy]);
+    assert!(empty.platform_output.commands.is_empty());
+}
+
+#[test]
+fn focused_editor_takes_priority_over_log_selection() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    writeln!(file, "log text").unwrap();
+    let mut app = Viewer {
+        query: "editor text".into(),
+        ..Viewer::default()
+    };
+    app.finish_load(Log::open(file.path()));
+    let ctx = egui::Context::default();
+    let draw = |app: &mut Viewer, events: Vec<egui::Event>| {
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+        output.textures_delta.clear();
+        output.platform_output.commands
+    };
+    draw(&mut app, vec![]);
+    app.text_selection = Some((1, egui::text::CCursorRange::select_all_str("log text")));
+    ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("find")));
+    draw(
+        &mut app,
+        vec![egui::Event::Key {
+            key: egui::Key::A,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        }],
+    );
+    let copy = draw(&mut app, vec![egui::Event::Copy]);
+    assert_eq!(copy, [egui::OutputCommand::CopyText("editor text".into())]);
 }
 
 #[test]
