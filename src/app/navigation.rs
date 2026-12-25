@@ -1,5 +1,5 @@
 use super::*;
-use log_lens::{Bookmarks, Search, Theme};
+use log_lens::{Search, Theme};
 
 impl Viewer {
     pub(super) fn jump(&mut self, number: usize) {
@@ -24,24 +24,6 @@ impl Viewer {
         self.horizontal = 0.;
     }
 
-    pub(super) fn restore_bookmarks(&mut self) {
-        self.bookmarks.clear();
-        let Some(log) = &self.log else { return };
-        if let Some(saved) = self.settings.bookmarks.get(log.path()) {
-            if saved.digest == log.digest().to_hex().as_str() {
-                self.bookmarks = saved
-                    .lines
-                    .iter()
-                    .copied()
-                    .filter(|n| *n > 0 && *n <= log.len())
-                    .collect();
-            } else {
-                self.message =
-                    "The file changed. Bookmarks from the previous version were skipped.".into();
-            }
-        }
-    }
-
     pub(super) fn toggle_bookmark(&mut self, number: usize) {
         let Some(log) = &self.log else { return };
         if number == 0 || number > log.len() {
@@ -50,14 +32,6 @@ impl Viewer {
         if !self.bookmarks.remove(&number) {
             self.bookmarks.insert(number);
         }
-        self.settings.bookmarks.insert(
-            log.path().to_owned(),
-            Bookmarks {
-                digest: log.digest().to_hex().to_string(),
-                lines: self.bookmarks.clone(),
-            },
-        );
-        self.save_settings();
     }
 
     pub(super) fn search_pattern(&self) -> Filter {
@@ -250,6 +224,9 @@ impl Viewer {
         let shortcut = |key| ui.input_mut(|i| i.consume_key(Modifiers::CTRL, key));
         if shortcut(Key::O) {
             self.pick_file();
+        }
+        if shortcut(Key::S) && self.can_save_session() {
+            self.pick_session_destination();
         }
         if ui.input(|input| input.events.contains(&egui::Event::Copy))
             && ui.memory(|memory| memory.focused().is_none())

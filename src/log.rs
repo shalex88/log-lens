@@ -1,7 +1,8 @@
 use same_file::Handle;
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use std::time::SystemTime;
 
 const BUFFER_SIZE: usize = 128 * 1024;
@@ -10,9 +11,14 @@ const BUFFER_SIZE: usize = 128 * 1024;
 pub struct Log {
     path: PathBuf,
     offsets: Vec<u64>,
-    modified: SystemTime,
-    identity: Handle,
+    backing: Mutex<Backing>,
     digest: blake3::Hash,
+}
+
+struct Backing {
+    data_start: u64,
+    modified: SystemTime,
+    identity: Option<Handle>,
 }
 
 impl Log {
@@ -22,10 +28,19 @@ impl Log {
 
     pub fn index(
         path: &Path,
-        mut progress: impl FnMut(u64, u64) -> io::Result<()>,
+        progress: impl FnMut(u64, u64) -> io::Result<()>,
     ) -> io::Result<Self> {
         let path = path.canonicalize()?;
         let file = File::open(&path)?;
+        Self::index_file(path, file, progress)
+    }
+
+    pub(crate) fn index_file(
+        path: PathBuf,
+        mut file: File,
+        mut progress: impl FnMut(u64, u64) -> io::Result<()>,
+    ) -> io::Result<Self> {
+        let data_start = file.stream_position()?;
         let metadata = file.metadata()?;
         if !metadata.is_file() {
             return Err(io::Error::new(
@@ -53,7 +68,7 @@ impl Log {
             let size = chunk.len();
             reader.consume(size);
             position += size as u64;
-            progress(position, metadata.len())?;
+            progress(position, metadata.len().saturating_sub(data_start))?;
         }
         if offsets.last() != Some(&position) {
             offsets.push(position);
@@ -61,8 +76,11 @@ impl Log {
         let log = Self {
             path,
             offsets,
-            modified,
-            identity,
+            backing: Mutex::new(Backing {
+                data_start,
+                modified,
+                identity: Some(identity),
+            }),
             digest: hash.finalize(),
         };
         log.check_current()?;
@@ -89,20 +107,27 @@ impl Log {
         self.checked_file().map(drop)
     }
 
-    fn checked_file(&self) -> io::Result<File> {
+    fn backing(&self) -> io::Result<MutexGuard<'_, Backing>> {
+        self.backing
+            .lock()
+            .map_err(|_| io::Error::other("Log file unavailable"))
+    }
+
+    fn checked_file(&self) -> io::Result<(File, u64)> {
+        let backing = self.backing()?;
         let file = File::open(&self.path)?;
         let current = Handle::from_file(file.try_clone()?)?;
         let metadata = file.metadata()?;
-        if current != self.identity
-            || metadata.len() != self.offsets[self.len()]
-            || metadata.modified()? != self.modified
+        if backing.identity.as_ref() != Some(&current)
+            || metadata.len() != backing.data_start + self.offsets[self.len()]
+            || metadata.modified()? != backing.modified
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "The file changed. Reopen it to refresh the view.",
             ));
         }
-        Ok(file)
+        Ok((file, backing.data_start))
     }
 
     pub fn scan(
@@ -112,7 +137,7 @@ impl Log {
         progress: &crate::Progress,
         mut visit: impl FnMut(usize, &str),
     ) -> io::Result<()> {
-        let mut reader = self.reader()?;
+        let (mut reader, data_start) = self.reader()?;
         let mut bytes = Vec::new();
         let mut previous = 0;
         for (index, number) in numbers.enumerate() {
@@ -126,7 +151,7 @@ impl Log {
                 ));
             }
             if number != previous + 1 {
-                reader.seek(SeekFrom::Start(self.offsets[number - 1]))?;
+                reader.seek(SeekFrom::Start(data_start + self.offsets[number - 1]))?;
             }
             let text = self.read_line(&mut reader, number, &mut bytes)?;
             visit(number, &text);
@@ -148,8 +173,67 @@ impl Log {
         Ok(rows.remove(0).1)
     }
 
-    pub(crate) fn reader(&self) -> io::Result<BufReader<File>> {
-        Ok(BufReader::with_capacity(BUFFER_SIZE, self.checked_file()?))
+    fn reader(&self) -> io::Result<(BufReader<File>, u64)> {
+        let (mut file, data_start) = self.checked_file()?;
+        if data_start != 0 {
+            file.seek(SeekFrom::Start(data_start))?;
+        }
+        Ok((BufReader::with_capacity(BUFFER_SIZE, file), data_start))
+    }
+
+    pub(crate) fn copy_bytes(
+        &self,
+        output: &mut File,
+        progress: &crate::Progress,
+    ) -> io::Result<()> {
+        let (mut reader, _) = self.reader()?;
+        let mut hash = blake3::Hasher::new();
+        let mut copied = 0;
+        loop {
+            let chunk = reader.fill_buf()?;
+            if chunk.is_empty() {
+                break;
+            }
+            output.write_all(chunk)?;
+            hash.update(chunk);
+            let len = chunk.len();
+            reader.consume(len);
+            copied += len as u64;
+            progress.report(copied, self.offsets[self.len()])?;
+        }
+        self.check_current()?;
+        if hash.finalize() != self.digest {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "The log changed while saving",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn replace_session(
+        &self,
+        output: tempfile::NamedTempFile,
+        data_start: u64,
+    ) -> io::Result<()> {
+        let mut backing = self.backing()?;
+        let replacement = Backing {
+            data_start,
+            modified: output.as_file().metadata()?.modified()?,
+            identity: Some(Handle::from_file(output.as_file().try_clone()?)?),
+        };
+        // Windows requires the old handle to be closed before replacing the file.
+        backing.identity = None;
+        if let Err(error) = output.persist(&self.path) {
+            backing.identity = Handle::from_path(&self.path).ok();
+            return Err(error.error);
+        }
+        *backing = replacement;
+        Ok(())
+    }
+
+    pub(crate) fn embedded(&self) -> io::Result<bool> {
+        Ok(self.backing()?.data_start != 0)
     }
 
     pub(crate) fn read_line<'a>(

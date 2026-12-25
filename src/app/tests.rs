@@ -1013,15 +1013,82 @@ fn hidden_jump_opens_all_without_removing_the_filters() {
     app.toggle_bookmark(3);
     app.toggle_bookmark(1);
     assert_eq!(app.bookmarks.iter().copied().collect::<Vec<_>>(), [1, 3]);
-    let mut app = Viewer {
-        settings: Settings::load(&settings_path).unwrap(),
-        ..Viewer::default()
-    };
+    assert!(!settings_path.exists());
     app.finish_load(Log::open(file.path()));
-    assert!(app.bookmarks.contains(&3));
+    assert!(app.bookmarks.is_empty());
+    app.toggle_bookmark(3);
     std::fs::write(file.path(), b"new\nlog\nfile").unwrap();
     app.finish_load(Log::open(file.path()));
     assert!(app.bookmarks.is_empty());
+}
+
+#[test]
+fn portable_session_restores_each_view_and_keeps_sets_local() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.log");
+    let path = dir.path().join("case.loglens");
+    std::fs::write(&source, b"one\ntwo\nerror\nfour\nfive\nsix\n").unwrap();
+    let mut app = Viewer::default();
+    app.finish_load(Log::open(&source));
+    app.settings
+        .sets
+        .insert("Web".into(), vec![Filter::new("error")]);
+    app.settings
+        .sets
+        .insert("Other".into(), vec![Filter::new("unused")]);
+    app.toggle_set("Web");
+    let result = app.filter.wait().unwrap();
+    app.finish_filter(result);
+    app.toggle_bookmark(1);
+    app.toggle_bookmark(3);
+    app.selected = 3;
+    for mode in [
+        View::All,
+        View::Matches,
+        View::Context {
+            before: 1,
+            after: 2,
+        },
+    ] {
+        app.view = mode;
+        app.rebuild_view();
+        app.save_session(path.clone());
+        app.saving.wait().unwrap().unwrap();
+        let mut restored = Viewer::default();
+        restored
+            .settings
+            .sets
+            .insert("Web".into(), vec![Filter::new("local")]);
+        restored.open(path.clone());
+        let result = restored.load.wait().unwrap();
+        restored.finish_open(result);
+        assert_eq!(restored.view, mode);
+        assert_eq!(restored.selected, 3);
+        assert_eq!(restored.bookmarks, app.bookmarks);
+        assert_eq!(
+            restored.projection.lines().collect::<Vec<_>>(),
+            app.projection.lines().collect::<Vec<_>>()
+        );
+        assert_eq!(restored.settings.sets["Web"], [Filter::new("local")]);
+        assert_eq!(restored.set_settings().sets["Web"], [Filter::new("error")]);
+        assert!(!restored.set_settings().sets.contains_key("Other"));
+        assert!(restored.filters.rows[0].sets.contains("Web"));
+        assert_eq!(restored.log.as_ref().unwrap().line(3).unwrap(), "error");
+    }
+    std::fs::write(&source, b"changed").unwrap();
+    let mut restored = Viewer::default();
+    restored.open(path);
+    let result = restored.load.wait().unwrap();
+    restored.finish_open(result);
+    assert_eq!(restored.log.as_ref().unwrap().line(3).unwrap(), "error");
+    let bad = dir.path().join("bad.loglens");
+    std::fs::write(&bad, b"incomplete").unwrap();
+    restored.open(bad);
+    let result = restored.load.wait().unwrap();
+    restored.finish_open(result);
+    assert_eq!(restored.selected, 3);
+    assert_eq!(restored.bookmarks, app.bookmarks);
+    assert!(restored.message.contains("session"));
 }
 
 #[test]
@@ -1060,7 +1127,7 @@ fn sample_log() {
     let original = std::fs::read(path).unwrap();
     app.open(path.to_owned());
     let result = app.load.wait().unwrap();
-    app.finish_load(result);
+    app.finish_open(result);
     assert_eq!(app.projection.len(), 464);
     app.apply_rules(vec![Filter::new("error"), Filter::new("fail")]);
     let result = app.filter.wait().unwrap();
@@ -1098,8 +1165,21 @@ fn sample_log() {
     assert_eq!(app.view, View::All);
     assert_eq!(app.projection.len(), 453);
     assert_eq!(app.projection.row(232), None);
+    let dir = tempfile::tempdir().unwrap();
+    let session = dir.path().join("sample.loglens");
+    app.toggle_bookmark(232);
+    app.save_session(session.clone());
+    app.saving.wait().unwrap().unwrap();
+    app.open(session);
+    let result = app.load.wait().unwrap();
+    app.finish_open(result);
+    assert_eq!(app.projection.len(), 453);
+    assert!(app.bookmarks.contains(&232));
+    assert!(app.matches.is_hidden(232));
     assert_eq!(std::fs::read(path).unwrap(), original);
-    println!("464 lines, 16 matches, 4 overlaps, 36 context rows, 4 hits, source unchanged");
+    println!(
+        "464 lines, 16 matches, 4 overlaps, 36 context rows, 4 hits, session restored, source unchanged"
+    );
 }
 
 #[test]
@@ -1147,7 +1227,22 @@ fn large_log() {
     frame(&mut app);
     assert_eq!(app.rows.last().unwrap().0, LINES);
     assert!(app.filters.rows.is_empty());
-    println!("Final row visible, canceled scan preserved the view");
+    let dir = tempfile::tempdir().unwrap();
+    let session = dir.path().join("large.loglens");
+    app.toggle_bookmark(LINES);
+    app.save_session(session.clone());
+    app.saving.wait().unwrap().unwrap();
+    drop(app);
+    let mut app = Viewer::default();
+    app.open(session);
+    let result = app.load.wait().unwrap();
+    app.finish_open(result);
+    assert_eq!(app.projection.len(), LINES);
+    assert!(app.bookmarks.contains(&LINES));
+    assert_eq!(app.selected, LINES);
+    frame(&mut app);
+    assert_eq!(app.rows.last().unwrap().0, LINES);
+    println!("Final row visible, canceled scan preserved the view, 1 GiB session restored");
 }
 
 #[test]
@@ -1338,7 +1433,7 @@ fn opens_unicode_path_and_keeps_the_gutter_fixed() {
     let mut app = Viewer::default();
     app.open(path);
     let loaded = app.load.wait().unwrap();
-    app.finish_load(loaded);
+    app.finish_open(loaded);
     frame(&mut app);
     assert_eq!(app.rows.len(), 1);
     assert!(app.horizontal_limit > 0.);

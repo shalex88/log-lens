@@ -1,4 +1,4 @@
-use log_lens::Log;
+use log_lens::{Log, Progress};
 use std::io::Write;
 use tempfile::NamedTempFile;
 
@@ -35,4 +35,35 @@ fn reads_across_buffer_boundaries() {
         lines(format!("{long}\r\nlast\n").as_bytes()),
         [long, "last".to_owned()]
     );
+}
+
+#[test]
+fn portable_snapshot_preserves_bytes_and_rejects_corruption() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.log");
+    let path = dir.path().join("case.loglens");
+    let bytes = b"\xef\xbb\xbfalpha\r\n\n\xfflast";
+    std::fs::write(&source, bytes).unwrap();
+    let log = Log::open(&source).unwrap();
+    let progress = Progress::default();
+    log.save_session(&path, &vec![1, 3], &progress).unwrap();
+    let saved = std::fs::read(&path).unwrap();
+    assert!(saved.ends_with(bytes));
+    assert!(log.save_session(&source, &(), &progress).is_err());
+    assert_eq!(std::fs::read(&source).unwrap(), bytes);
+    std::fs::write(&source, b"changed").unwrap();
+    assert!(log.save_session(&path, &(), &progress).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    let (restored, bookmarks): (Log, Vec<usize>) = Log::load_session(&path, &progress).unwrap();
+    assert_eq!(bookmarks, [1, 3]);
+    assert_eq!(restored.line(1).unwrap(), "alpha");
+    assert_eq!(restored.line(3).unwrap(), "�last");
+    restored.save_session(&path, &vec![2], &progress).unwrap();
+    assert_eq!(restored.line(2).unwrap(), "");
+    let mut damaged = std::fs::read(&path).unwrap();
+    *damaged.last_mut().unwrap() ^= 1;
+    std::fs::write(&path, &damaged).unwrap();
+    assert!(Log::load_session::<Vec<usize>>(&path, &progress).is_err());
+    std::fs::write(&path, &saved[..saved.len() - 1]).unwrap();
+    assert!(Log::load_session::<Vec<usize>>(&path, &progress).is_err());
 }

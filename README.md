@@ -40,11 +40,18 @@ After editing a set, use the **Update** icon to save its checked members in thei
 
 **Export** suggests a filename such as `Web-set.json` for the Web set. **Export all** writes all saved sets to one version 1 JSON file. Import validates each rule and asks before replacing existing names.
 
-Drag across text in a log line and press **Ctrl+F** to search for that exact text. This switches to literal search and keeps Match case. Find in view searches for literal text by default. Enable **Regex** to search with a regular expression such as `status=5\d{2}`. Each line is searched independently. Hover over **Invalid regex** for details if the expression is incomplete. Find highlights every nonempty occurrence in the current view. Yellow highlights mark matches and orange marks the current hit. Ticks beside the scrollbar show matching rows throughout the view, including offscreen results. Teal dots beside the scrollbar mark bookmarked lines in the current view, including offscreen lines. Bookmarks outside the view stay in the Bookmarks menu. Select one to reveal it in All unless a hiding filter excludes it. The appearance selector offers Light, Dark and System. Themes, filter sets and bookmarks persist locally.
+Drag across text in a log line and press **Ctrl+F** to search for that exact text. This switches to literal search and keeps Match case. Find in view searches for literal text by default. Enable **Regex** to search with a regular expression such as `status=5\d{2}`. Each line is searched independently. Hover over **Invalid regex** for details if the expression is incomplete. Find highlights every nonempty occurrence in the current view. Yellow highlights mark matches and orange marks the current hit. Ticks beside the scrollbar show matching rows throughout the view, including offscreen results. Teal dots beside the scrollbar mark bookmarked lines in the current view, including offscreen lines. Bookmarks outside the view stay in the Bookmarks menu. Select one to reveal it in All unless a hiding filter excludes it. The appearance selector offers Light, Dark and System. Themes and named filter sets persist locally. Bookmarks stay in memory until you save a session.
+
+### Portable sessions
+
+Choose **Save session…** or press **Ctrl+S** to create a single `.loglens` file. It contains a full copy of the log, including hidden lines, plus bookmarks, the applied filters and their referenced set definitions. The file also preserves the selected source line and the current **All**, **Matches** or **Context** view, including both Context counts.
+
+Use **Open…**, drag the session into Log Lens, or pass its path on the command line. The original log is optional after saving. Set changes inside a session stay with that session. Save again to keep changes. Opening a raw log starts with no bookmarks.
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl+O | Open a file |
+| Ctrl+O | Open a log or session |
+| Ctrl+S | Save a portable session |
 | Ctrl+C | Copy selected text to the system clipboard |
 | Ctrl+F | Search selected log text, or focus Find in view if nothing is selected |
 | F3 / Shift+F3 | Next / previous occurrence |
@@ -53,15 +60,15 @@ Drag across text in a log line and press **Ctrl+F** to search for that exact tex
 
 ## Verification
 
-The current build was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (57 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
+The current build was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (60 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
 
 | Capability | Result on both platforms |
 | --- | --- |
 | Log viewing | 464 sample lines. The generated 1 GiB file reached line 10,000,000. Canceling a scan preserved the view. |
 | Filtering | The case-insensitive error and fail rules yielded 16 distinct matches, including four overlaps. Two lines of context on each side gave 36 visible rows. Hiding case-sensitive CPU matches left 453 of 464 lines. |
-| Navigation | Four error hits, with separate checks for wrapping, jumping to hidden lines, bookmark restoration and changed files. |
+| Navigation | Four error hits, with separate checks for wrapping, jumping to hidden lines and restoring bookmarks from portable sessions. |
 
-The sample kept its original SHA-256 hash. The large-file test measured 0.75 seconds to index and 91.6 MiB peak RSS on Linux, and 0.83 seconds and 139.8 MiB peak working set on Windows. These are single local runs of the release test harness with egui frames.
+Both platforms saved and reopened the sample and a 1 GiB session. The sample kept its original SHA-256 hash. The large-file test measured 0.74 seconds to index and 92.7 MiB peak RSS on Linux, and 0.93 seconds and 142.2 MiB peak working set on Windows. These are single local runs of the release test harness with egui frames.
 
 To repeat the acceptance checks, run the following from the project root. The first requires the supplied sample. The second creates a temporary 1 GiB log.
 

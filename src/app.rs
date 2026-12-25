@@ -11,6 +11,8 @@ use std::time::Duration;
 mod filters;
 use filters::FilterList;
 mod navigation;
+mod session;
+use session::Opened;
 #[cfg(test)]
 mod tests;
 
@@ -55,7 +57,10 @@ fn bookmark_color(ui: &Ui) -> Color32 {
 #[derive(Default)]
 pub struct Viewer {
     log: Option<Arc<Log>>,
-    load: Job<Log>,
+    load: Job<Opened>,
+    saving: Job<PathBuf>,
+    session_settings: Option<Settings>,
+    source_name: Option<String>,
     filter: Job<(Rules, FilterMatches)>,
     filters: FilterList,
     pending: Option<FilterList>,
@@ -127,35 +132,51 @@ impl Viewer {
     }
 
     pub fn open(&mut self, path: PathBuf) {
+        if self.saving.progress().is_some() {
+            self.message = "Wait for the session to finish saving".into();
+            return;
+        }
         self.cancel_filter();
         self.message.clear();
         self.load
-            .start(move |progress| Log::index(&path, |n, total| progress.report(n, total)));
+            .start(move |progress| Opened::read(&path, progress));
     }
 
     fn finish_load(&mut self, result: io::Result<Log>) {
         match result {
             Ok(log) => {
-                self.stale = false;
-                self.search = None;
-                self.anchor = None;
-                self.search_job.cancel();
-                self.message.clear();
+                if self.session_settings.take().is_some() {
+                    self.filters = FilterList::default();
+                    self.rules = Rules::default();
+                }
+                self.source_name = None;
                 self.selected = usize::from(!log.is_empty());
-                self.log = Some(Arc::new(log));
+                self.prepare_log(log);
+                self.bookmarks.clear();
                 self.matches = FilterMatches::default();
                 self.view = View::All;
                 self.rebuild_view();
                 if !self.filters.rows.is_empty() {
                     self.apply_rules(self.filters.clone());
                 }
-                self.rows.clear();
-                self.first = 0;
-                self.horizontal = 0.;
-                self.restore_bookmarks();
             }
             Err(error) => self.message = format!("Could not open file: {error}"),
         }
+    }
+
+    fn prepare_log(&mut self, log: Log) {
+        self.cancel_filter();
+        self.stale = false;
+        self.search = None;
+        self.anchor = None;
+        self.search_job.cancel();
+        self.message.clear();
+        self.log = Some(Arc::new(log));
+        self.rows.clear();
+        self.first = 0;
+        self.horizontal = 0.;
+        self.pending_import = None;
+        self.overwrite = None;
     }
 
     fn draw(&mut self, ui: &mut Ui) {
@@ -168,7 +189,13 @@ impl Viewer {
             self.finish_filter(result);
         }
         if let Some(result) = self.load.poll() {
-            self.finish_load(result);
+            self.finish_open(result);
+        }
+        if let Some(result) = self.saving.poll() {
+            self.message = match result {
+                Ok(path) => format!("Session saved to {}", path.display()),
+                Err(error) => format!("Could not save session: {error}"),
+            };
         }
         if let Some(path) = ui.input(|i| {
             let files = &i.raw.dropped_files;
@@ -186,8 +213,19 @@ impl Viewer {
             ui.horizontal(|ui| {
                 ui.heading(egui::RichText::new("Log Lens").strong().size(19.));
                 ui.separator();
-                if ui.button("Open…").clicked() {
+                if ui
+                    .button("Open…")
+                    .on_hover_text("Open a log or session · Ctrl+O")
+                    .clicked()
+                {
                     self.pick_file();
+                }
+                if ui
+                    .add_enabled(self.can_save_session(), egui::Button::new("Save session…"))
+                    .on_hover_text("Save the full log, filters and bookmarks · Ctrl+S")
+                    .clicked()
+                {
+                    self.pick_session_destination();
                 }
                 ui.toggle_value(&mut self.sidebar, "Filters");
                 ui.separator();
@@ -195,13 +233,17 @@ impl Viewer {
                 ui.separator();
                 self.theme(ui);
                 if let Some(log) = &self.log {
+                    let mut tooltip = log.path().display().to_string();
+                    if let Some(name) = &self.source_name {
+                        tooltip.push_str(&format!("\nSnapshot of {name}"));
+                    }
                     ui.add(
                         egui::Label::new(
                             log.path().file_name().unwrap_or_default().to_string_lossy(),
                         )
                         .truncate(),
                     )
-                    .on_hover_text(log.path().display().to_string());
+                    .on_hover_text(tooltip);
                 }
             });
         });
@@ -223,6 +265,10 @@ impl Viewer {
                     if ui.button("Cancel").clicked() {
                         self.load.cancel();
                     }
+                    ui.ctx().request_repaint_after(Duration::from_millis(40));
+                }
+                if let Some(percent) = self.saving.progress() {
+                    ui.add(egui::ProgressBar::new(percent as f32 / 100.).text("Saving session"));
                     ui.ctx().request_repaint_after(Duration::from_millis(40));
                 }
                 if let Some(percent) = self.filter.progress() {

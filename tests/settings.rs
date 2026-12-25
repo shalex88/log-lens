@@ -2,6 +2,17 @@ use log_lens::{Filter, Settings, Theme};
 use tempfile::tempdir;
 
 #[test]
+fn legacy_bookmarks_are_ignored_and_omitted_from_settings_writes() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    std::fs::write(&path, r#"{"version":1,"theme":"Dark","sets":{},"bookmarks":{"old.log":{"digest":"abc","lines":[1,2]}}}"#).unwrap();
+    let settings = Settings::load(&path).unwrap();
+    assert_eq!(settings.theme, Theme::Dark);
+    settings.save(&path).unwrap();
+    assert!(!std::fs::read_to_string(path).unwrap().contains("bookmarks"));
+}
+
+#[test]
 fn legacy_sets_default_to_highlighting() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("old.json");

@@ -56,15 +56,19 @@ The viewer SHALL let users toggle a bookmark on a source line, list all bookmark
 - **AND** toggling the bookmark again removes it from the list
 
 ### Requirement: Restore bookmarks safely
-The app SHALL store bookmarks locally and restore them only when the same file path and file contents match the saved version. It SHALL explain when saved bookmarks belong to a different version of that file.
+The viewer SHALL keep bookmarks in memory and persist them only in manually saved portable sessions. Opening a raw log SHALL start with no bookmarks. The viewer SHALL ignore legacy bookmark entries in settings and omit them from future writes.
 
 #### Scenario: Reopen the same file
-- **WHEN** the user restarts the app and opens the unchanged file
-- **THEN** the saved bookmarks appear at their original line numbers
+- **WHEN** a user bookmarks a line and reopens the raw file
+- **THEN** no bookmarks are restored and the bookmark action has written no settings
 
 #### Scenario: Replace a log at the same path
-- **WHEN** the user opens a file whose contents changed since the bookmarks were saved
-- **THEN** the app explains that the log changed and leaves those bookmarks unapplied
+- **WHEN** a raw log is replaced at the same path
+- **THEN** the viewer starts with no bookmarks for the replacement
+
+#### Scenario: Reopen a session
+- **WHEN** a user opens a saved portable session
+- **THEN** the saved bookmarks apply to the embedded log at their original line numbers
 
 ### Requirement: Search positions beside the scrollbar
 Find in view SHALL show the distribution of matching lines beside the vertical scrollbar, including offscreen rows. Markers SHALL use the displayed order in the current projection and distinguish the active hit. Clearing the query SHALL remove markers and highlights.

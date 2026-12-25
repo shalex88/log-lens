@@ -149,7 +149,7 @@ const COLORS: [[u8; 3]; 5] = [
     [178, 112, 223],
 ];
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct FilterRow {
     pub(super) rule: Filter,
     pub(super) sets: BTreeSet<String>,
@@ -176,7 +176,7 @@ pub(super) enum SetSave {
     Update,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct FilterList {
     pub(super) rows: Vec<FilterRow>,
     pub(super) enabled_sets: BTreeSet<String>,
@@ -199,7 +199,7 @@ impl FilterList {
         })
     }
 
-    fn compile(&self) -> Result<Rules, String> {
+    pub(super) fn compile(&self) -> Result<Rules, String> {
         let rules: Vec<_> = self
             .rows
             .iter()
@@ -253,20 +253,20 @@ impl Viewer {
     pub(super) fn toggle_set(&mut self, name: &str) {
         let mut filters = self.pending.as_ref().unwrap_or(&self.filters).clone();
         if !filters.enabled_sets.remove(name) {
-            filters.enable_set(name, &self.settings.sets[name]);
+            filters.enable_set(name, &self.set_settings().sets[name]);
         }
         self.apply_rules(filters);
     }
 
     fn load_set(&mut self, name: &str) {
         let mut filters = FilterList::default();
-        filters.enable_set(name, &self.settings.sets[name]);
+        filters.enable_set(name, &self.set_settings().sets[name]);
         self.apply_rules(filters);
     }
 
     pub(super) fn reset_set(&mut self, name: &str) {
         let mut filters = self.filters.clone();
-        let mut saved = FilterList::set_rows(name, &self.settings.sets[name]);
+        let mut saved = FilterList::set_rows(name, &self.set_settings().sets[name]);
         let mut rows = Vec::with_capacity(filters.rows.len());
         let mut insert_at = None;
         for mut row in filters.rows {
@@ -567,7 +567,7 @@ impl Viewer {
                                 .clicked()
                             {
                                 let name = self.set_name.trim().to_owned();
-                                if self.settings.sets.contains_key(&name) {
+                                if self.set_settings().sets.contains_key(&name) {
                                     self.overwrite = Some(name);
                                 } else {
                                     self.save_set(&name, SetSave::Checked);
@@ -588,7 +588,7 @@ impl Viewer {
                                 }
                             });
                         }
-                        let names: Vec<_> = self.settings.sets.keys().cloned().collect();
+                        let names: Vec<_> = self.set_settings().sets.keys().cloned().collect();
                         for name in names {
                             self.set_controls(ui, &name);
                         }
@@ -603,7 +603,7 @@ impl Viewer {
         let filters = self.pending.as_ref().unwrap_or(&self.filters);
         let mut enabled = filters.enabled_sets.contains(name);
         let changed = (enabled || filters.rows.iter().any(|row| row.sets.contains(name)))
-            && filters.changed_set(name, &self.settings.sets[name]);
+            && filters.changed_set(name, &self.set_settings().sets[name]);
         let can_reset = changed && self.pending.is_none();
         let can_update = can_reset
             && enabled
@@ -674,7 +674,7 @@ impl Viewer {
             }
             if ui
                 .add_enabled(
-                    !self.settings.sets.is_empty(),
+                    !self.set_settings().sets.is_empty(),
                     egui::Button::new("Export all…"),
                 )
                 .clicked()
@@ -683,7 +683,7 @@ impl Viewer {
             }
         });
         if let Some(incoming) = &self.pending_import {
-            let names = incoming.conflicts(&self.settings).join(", ");
+            let names = incoming.conflicts(self.set_settings()).join(", ");
             ui.label(format!("Replace saved sets with the same name? {names}"));
             ui.horizontal(|ui| {
                 if ui.button("Replace and import").clicked() {
@@ -700,7 +700,7 @@ impl Viewer {
         self.pending_import = None;
         match FilterSets::read(path) {
             Ok(incoming) => {
-                let can_import = incoming.conflicts(&self.settings).is_empty();
+                let can_import = incoming.conflicts(self.set_settings()).is_empty();
                 self.pending_import = Some(incoming);
                 if can_import {
                     self.confirm_import();
@@ -716,15 +716,20 @@ impl Viewer {
         };
         let count = incoming.names().count();
         let conflicts: Vec<_> = incoming
-            .conflicts(&self.settings)
+            .conflicts(self.set_settings())
             .into_iter()
             .map(str::to_owned)
             .collect();
-        let Some(path) = &self.settings_path else {
+        let result = if let Some(settings) = &mut self.session_settings {
+            settings.sets.extend(incoming.into_sets());
+            Ok(())
+        } else if let Some(path) = &self.settings_path {
+            self.settings.import_sets(incoming, path)
+        } else {
             self.message = "Settings directory unavailable".into();
             return;
         };
-        self.message = match self.settings.import_sets(incoming, path) {
+        self.message = match result {
             Ok(()) => {
                 for name in conflicts {
                     self.detach_set(&name);
@@ -755,13 +760,21 @@ impl Viewer {
             self.message = "Choose another export destination".into();
             return;
         }
-        self.message = match self.settings.export_sets(&path, name) {
+        self.message = match self.set_settings().export_sets(&path, name) {
             Ok(()) => format!("Exported to {}", path.display()),
             Err(error) => format!("Export failed: {error}"),
         };
     }
 
     fn persist_set(&mut self, name: &str, rules: Option<Vec<Filter>>) -> bool {
+        if let Some(settings) = &mut self.session_settings {
+            if let Some(rules) = rules {
+                settings.sets.insert(name.to_owned(), rules);
+            } else {
+                settings.sets.remove(name);
+            }
+            return true;
+        }
         let Some(path) = &self.settings_path else {
             self.message = "Settings directory unavailable".into();
             return false;

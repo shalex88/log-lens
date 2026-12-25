@@ -1,14 +1,8 @@
 use crate::{Filter, Rules};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-
-#[derive(Serialize, Deserialize)]
-pub struct Bookmarks {
-    pub digest: String,
-    pub lines: BTreeSet<usize>,
-}
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Theme {
@@ -46,6 +40,10 @@ impl FilterSets {
         self.sets.keys().map(String::as_str)
     }
 
+    pub fn into_sets(self) -> BTreeMap<String, Vec<Filter>> {
+        self.sets
+    }
+
     pub fn conflicts<'a>(&'a self, settings: &Settings) -> Vec<&'a str> {
         self.names()
             .filter(|name| settings.sets.contains_key(*name))
@@ -57,8 +55,6 @@ impl FilterSets {
 pub struct Settings {
     version: u8,
     pub theme: Theme,
-    #[serde(default)]
-    pub bookmarks: BTreeMap<PathBuf, Bookmarks>,
     pub sets: BTreeMap<String, Vec<Filter>>,
 }
 
@@ -67,7 +63,6 @@ impl Default for Settings {
         Self {
             version: 1,
             theme: Theme::System,
-            bookmarks: BTreeMap::new(),
             sets: BTreeMap::new(),
         }
     }
