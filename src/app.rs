@@ -485,7 +485,7 @@ impl Viewer {
                 let labels = self
                     .rules
                     .matching(text)
-                    .map(|index| self.filters[index].pattern.as_str())
+                    .map(|index| self.filters[index].label())
                     .collect::<Vec<_>>()
                     .join(", ");
                 response.on_hover_text(labels);

@@ -12,6 +12,7 @@ fn legacy_sets_default_to_highlighting() {
         .import_sets(old, &dir.path().join("settings.json"))
         .unwrap();
     assert!(!settings.sets["Web"][0].hide);
+    assert!(!settings.sets["Web"][0].inverted);
 }
 
 #[test]
@@ -22,6 +23,7 @@ fn portable_sets_round_trip_without_private_settings() {
     let mut regex = Filter::new("status=[45]..");
     regex.regex = true;
     regex.hide = true;
+    regex.inverted = true;
     regex.enabled = false;
     regex.case_sensitive = true;
     regex.color = [12, 34, 56];

@@ -1,6 +1,7 @@
 use crate::{Log, Progress};
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::io;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -9,6 +10,8 @@ pub struct Filter {
     pub regex: bool,
     pub case_sensitive: bool,
     pub enabled: bool,
+    #[serde(default)]
+    pub inverted: bool,
     #[serde(default)]
     pub hide: bool,
     pub color: [u8; 3],
@@ -21,8 +24,17 @@ impl Filter {
             regex: false,
             case_sensitive: false,
             enabled: true,
+            inverted: false,
             hide: false,
             color: [40, 165, 155],
+        }
+    }
+
+    pub fn label(&self) -> Cow<'_, str> {
+        if self.inverted {
+            format!("NOT {}", self.pattern).into()
+        } else {
+            self.pattern.as_str().into()
         }
     }
 
@@ -42,10 +54,21 @@ impl Filter {
     }
 }
 
+struct Predicate {
+    regex: Regex,
+    inverted: bool,
+}
+
+impl Predicate {
+    fn matches(&self, line: &str) -> bool {
+        self.regex.is_match(line) != self.inverted
+    }
+}
+
 #[derive(Default)]
 pub struct Rules {
-    active: Vec<(usize, Regex)>,
-    exclusions: Vec<Regex>,
+    active: Vec<(usize, Predicate)>,
+    exclusions: Vec<Predicate>,
     rule_count: usize,
 }
 
@@ -54,11 +77,14 @@ impl Rules {
         let mut active = Vec::new();
         let mut exclusions = Vec::new();
         for (index, rule) in filters.iter().enumerate() {
-            let regex = rule.compile()?;
+            let predicate = Predicate {
+                regex: rule.compile()?,
+                inverted: rule.inverted,
+            };
             if rule.enabled && rule.hide {
-                exclusions.push(regex);
+                exclusions.push(predicate);
             } else if rule.enabled {
-                active.push((index, regex));
+                active.push((index, predicate));
             }
         }
         Ok(Self {
@@ -77,7 +103,7 @@ impl Rules {
     }
 
     fn excludes(&self, line: &str) -> bool {
-        self.exclusions.iter().any(|regex| regex.is_match(line))
+        self.exclusions.iter().any(|rule| rule.matches(line))
     }
 
     pub fn matching<'a>(&'a self, line: &'a str) -> impl Iterator<Item = usize> + 'a {
@@ -88,7 +114,7 @@ impl Rules {
     fn highlights<'a>(&'a self, line: &'a str) -> impl Iterator<Item = usize> + 'a {
         self.active
             .iter()
-            .filter_map(move |(i, regex)| regex.is_match(line).then_some(*i))
+            .filter_map(move |(i, rule)| rule.matches(line).then_some(*i))
     }
 
     pub fn scan_with_markers(&self, log: &Log, progress: &Progress) -> io::Result<FilterMatches> {

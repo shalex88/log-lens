@@ -187,7 +187,7 @@ impl Viewer {
                                 ui.painter().rect_filled(swatch, 3., color);
                             }
                             let label = ui.add(
-                                egui::Button::new(&rule.pattern)
+                                egui::Button::new(rule.label())
                                     .truncate()
                                     .sense(Sense::click_and_drag()),
                             );
@@ -408,6 +408,8 @@ impl Viewer {
             ui.checkbox(&mut draft.regex, "Regex");
             ui.checkbox(&mut draft.case_sensitive, "Match case");
         });
+        ui.checkbox(&mut draft.inverted, "Invert match")
+            .on_hover_text("Apply this filter to lines that do not contain the pattern.");
         ui.checkbox(&mut draft.hide, "Hide matching lines");
         if !draft.hide {
             ui.horizontal(|ui| {

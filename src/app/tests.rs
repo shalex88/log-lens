@@ -52,6 +52,7 @@ fn add_filter_copies_the_current_find_text_and_case_setting() {
         assert_eq!(draft.pattern, query);
         assert_eq!(draft.case_sensitive, case);
         assert_eq!(draft.regex, regex);
+        assert!(!draft.inverted);
         draft.pattern.push('!');
         draft.case_sensitive = !case;
         assert_eq!(app.query, query);
@@ -528,7 +529,7 @@ fn hiding_filters_remove_lines_from_search_and_block_jumps() {
 }
 
 #[test]
-fn hide_option_is_available_in_the_filter_editor() {
+fn hide_and_invert_options_are_available_in_the_filter_editor() {
     let mut app = Viewer {
         sidebar: true,
         draft: Some((None, Filter::new("debug"))),
@@ -536,7 +537,17 @@ fn hide_option_is_available_in_the_filter_editor() {
     };
     let output = render(&mut app);
     assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+        egui::Shape::Text(text) if text.galley.job.text == "Invert match"
+    )));
+    assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
         egui::Shape::Text(text) if text.galley.job.text == "Hide matching lines"
+    )));
+    let (_, mut rule) = app.draft.take().unwrap();
+    rule.inverted = true;
+    app.apply_rules(vec![rule]);
+    let output = render(&mut app);
+    assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+        egui::Shape::Text(text) if text.galley.job.text == "NOT debug"
     )));
 }
 

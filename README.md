@@ -32,6 +32,8 @@ The executable is in `target/release` by default. The build matrix runs formatti
 
 Open a file with the picker, drop a single file onto the window or pass a path with `cargo run --locked -- test.log`. Click **+ Add** in Filters to start a rule with the current **Find in view** text, **Regex** and **Match case** settings. Edit the pattern or enable Regex before choosing Apply, then switch between All, Matches and Context. Check **Hide matching lines** to exclude a pattern from every view, including surrounding context and search. Hiding takes priority over highlighting. Disable the rule to restore the lines. The first matching highlight rule supplies the full line background. Drag the dotted handle beside a rule to change its priority. The same colors appear beside the vertical scrollbar, including for offscreen lines. Hover over the row for the full list of matching rules. Save a named set to reuse it with other files.
 
+Check **Invert match** to apply a filter to lines that lack the pattern. For example, an inverted `CPU` filter highlights lines without `CPU`. Also check **Hide matching lines** to keep only lines containing `CPU`. Inversion works with text and regex, respects Match case and appears as `NOT` in the filter list.
+
 Under Saved sets, choose Export beside a set or Export all to write a version 1 JSON file. Import validates every rule and asks before replacing existing names. These files contain filter definitions only.
 
 Drag across text in a log line and press **Ctrl+F** to search for that exact text. This switches to literal search and keeps Match case. Find in view searches for literal text by default. Enable **Regex** to search with a regular expression such as `status=5\d{2}`. Each line is searched independently. Hover over **Invalid regex** for details if the expression is incomplete. Find highlights every nonempty occurrence in the current view. Yellow highlights mark matches and orange marks the current hit. Ticks beside the scrollbar show matching rows throughout the view, including offscreen results. Go to an original line number or select a bookmark to reveal a hidden line in All. The appearance selector offers Light, Dark and System. Themes, filter sets and bookmarks persist locally.
@@ -47,7 +49,7 @@ Drag across text in a log line and press **Ctrl+F** to search for that exact tex
 
 ## Verification
 
-The current release was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (46 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
+The current build was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (47 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
 
 | Capability | Result on both platforms |
 | --- | --- |

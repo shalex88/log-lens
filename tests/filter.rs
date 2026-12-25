@@ -2,6 +2,35 @@ use log_lens::{Filter, Log, Progress, Projection, Rules, View};
 use std::io::Write;
 
 #[test]
+fn inverted_rules_highlight_absences_and_hide_nonmatching_lines() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    writeln!(file, "CPU 1\ncpu 2\nDisk 3\n\nCPU 4").unwrap();
+    let log = Log::open(file.path()).unwrap();
+    let mut highlight = Filter::new("CPU");
+    highlight.inverted = true;
+    let rules = Rules::compile(&[highlight.clone()]).unwrap();
+    let hits = rules.scan_with_markers(&log, &Progress::default()).unwrap();
+    assert_eq!(hits.lines, [3, 4]);
+    assert_eq!(
+        hits.markers(&hits.projection(5, View::All), 5),
+        [(2, 0), (3, 0)]
+    );
+
+    let mut keep = Filter::new(r"^[A-Z]+ \d$");
+    keep.regex = true;
+    keep.case_sensitive = true;
+    keep.inverted = true;
+    keep.hide = true;
+    let rules = Rules::compile(&[highlight, keep]).unwrap();
+    let hits = rules.scan_with_markers(&log, &Progress::default()).unwrap();
+    assert!(hits.lines.is_empty());
+    assert_eq!(
+        hits.projection(5, View::All).lines().collect::<Vec<_>>(),
+        [1, 5]
+    );
+}
+
+#[test]
 fn hiding_wins_over_highlighting_in_every_view() {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     writeln!(file, "start\nerror\ndebug\nERROR DEBUG\nend").unwrap();
