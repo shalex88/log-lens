@@ -300,6 +300,47 @@ fn member_labels_and_update_are_shown_after_an_edit() {
 }
 
 #[test]
+fn set_names_align_to_the_right_of_filter_details() {
+    let mut app = Viewer::default();
+    let mut regex = Filter::new("retry");
+    regex.regex = true;
+    regex.case_sensitive = true;
+    let long_name = "Long set name ".repeat(10);
+    app.settings
+        .sets
+        .insert("Web".into(), vec![Filter::new("error")]);
+    app.settings.sets.insert(long_name.clone(), vec![regex]);
+    app.toggle_set("Web");
+    app.toggle_set(&long_name);
+    let ctx = egui::Context::default();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        ui.set_width(207.);
+        app.filter_panel(ui);
+    });
+    output.textures_delta.clear();
+    let label = |name: &str| {
+        output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == name => Some(text),
+                _ => None,
+            })
+            .unwrap()
+    };
+    for name in ["Web", &long_name] {
+        let text = label(name);
+        let right = text.pos.x + text.galley.rect.right();
+        assert!(
+            (right - 207.).abs() < 1.,
+            "right edge: {right}, position: {:?}",
+            text.pos
+        );
+    }
+    assert!(label(&long_name).galley.elided);
+}
+
+#[test]
 fn saved_set_names_leave_room_for_the_log() {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     writeln!(file, "error").unwrap();

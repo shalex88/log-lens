@@ -34,7 +34,7 @@ Open a file with the picker, drop a single file onto the window or pass a path w
 
 Check **Invert match** to apply a filter to lines that lack the pattern. For example, an inverted `CPU` filter highlights lines without `CPU`. Also check **Hide matching lines** to keep only lines containing `CPU`. Inversion works with text and regex, respects Match case and appears as `NOT` in the filter list.
 
-Under **Saved sets**, enter a name and choose **Save** to include only checked filters. Each member shows its set names. Use the checkbox beside a set to toggle it alongside other filters. Re-enabling a set restores its individual selections. Clicking the set name loads that set alone.
+Under **Saved sets**, enter a name and choose **Save** to include only checked filters. Each member shows its set names on the right. Use the checkbox beside a set to toggle it alongside other filters. Re-enabling a set restores its individual selections. Clicking the set name loads that set alone.
 
 After editing a member, choose **Update** under the set to save its checked members in their current order. Use **Save** with a new name to include checked filters from across the list.
 
@@ -53,7 +53,7 @@ Drag across text in a log line and press **Ctrl+F** to search for that exact tex
 
 ## Verification
 
-The current build was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (53 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
+The current build was tested on Windows with Rust 1.101.0 and Ubuntu 26.04 under WSL with Rust 1.99.1. Both passed `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (54 tests) and `cargo build --locked --release`. Both release binaries opened a desktop window with the local sample.
 
 | Capability | Result on both platforms |
 | --- | --- |

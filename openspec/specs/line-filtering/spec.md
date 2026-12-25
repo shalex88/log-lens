@@ -76,7 +76,7 @@ The viewer SHALL indicate progress on long scans and let the user cancel them. O
 - **THEN** the previous scan cannot overwrite the newer results even if it finishes last
 
 ### Requirement: Reuse named filter sets
-The viewer SHALL save, load and delete named sets locally. Saving SHALL include only checked filters in their current order and preserve their options and colors. The viewer SHALL show set names on member rows and provide a checkbox per saved set. Selecting the name SHALL load that set alone. Replacing a saved name SHALL require explicit confirmation.
+The viewer SHALL save, load and delete named sets locally. Saving SHALL include only checked filters in their current order and preserve their options and colors. The viewer SHALL align set names at the right edge of each member’s details row and provide a checkbox per saved set. Selecting the name SHALL load that set alone. Replacing a saved name SHALL require explicit confirmation.
 
 #### Scenario: Apply a set to another log
 - **WHEN** the user saves a set, restarts the app and loads it on a different log
@@ -105,6 +105,10 @@ The viewer SHALL save, load and delete named sets locally. Saving SHALL include 
 #### Scenario: Cancel a scan
 - **WHEN** a user cancels filtering after changing set activation or membership
 - **THEN** the last completed filters, set labels and checkbox states return
+
+#### Scenario: Scan membership
+- **WHEN** rows have different pattern options or set names
+- **THEN** the membership labels share the right edge and long names truncate within the available space
 
 ### Requirement: Exchange filter sets
 The viewer SHALL export one named filter set or all saved sets to a versioned JSON file and import them from a chosen file. Import SHALL validate the entire file before saving, retain unrelated sets and ask before replacing conflicting names. Export SHALL include only names and filter definitions. A single set export SHALL suggest the set name followed by `-set.json`, replacing characters invalid in filenames with underscores.

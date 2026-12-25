@@ -412,11 +412,14 @@ impl Viewer {
                             }
                             if !row.sets.is_empty() {
                                 let names = row.sets.iter().cloned().collect::<Vec<_>>().join(", ");
-                                ui.add(
-                                    egui::Label::new(egui::RichText::new(&names).small())
-                                        .truncate(),
-                                )
-                                .on_hover_text(names);
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let label =
+                                            egui::Label::new(egui::RichText::new(&names).small());
+                                        ui.add(label.truncate()).on_hover_text(names);
+                                    },
+                                );
                             }
                         });
                         ui.separator();
