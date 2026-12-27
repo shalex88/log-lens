@@ -13,6 +13,8 @@ use filters::FilterList;
 mod navigation;
 mod session;
 use session::Opened;
+#[cfg(target_os = "linux")]
+mod linux_theme;
 #[cfg(test)]
 mod tests;
 
@@ -69,6 +71,8 @@ pub struct Viewer {
     view: View,
     projection: Projection,
     settings: Settings,
+    #[cfg(target_os = "linux")]
+    desktop_theme: Option<linux_theme::DesktopTheme>,
     settings_path: Option<PathBuf>,
     sidebar: bool,
     draft: Option<(Option<usize>, Filter)>,
@@ -108,7 +112,7 @@ fn first_for(row: usize, total: usize, page: usize) -> usize {
 }
 
 impl Viewer {
-    pub fn new() -> Self {
+    pub fn new(ctx: &egui::Context) -> Self {
         let mut app = Self {
             sidebar: true,
             settings_path: Settings::path(),
@@ -120,6 +124,7 @@ impl Viewer {
                 Err(error) => app.message = format!("Could not load settings: {error}"),
             }
         }
+        app.configure_theme(ctx);
         app
     }
 

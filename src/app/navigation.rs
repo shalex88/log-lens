@@ -183,18 +183,39 @@ impl Viewer {
             });
         if old != self.settings.theme {
             self.save_settings();
+            self.configure_theme(ui.ctx());
         }
-        self.apply_theme(ui.ctx());
     }
 
-    pub(super) fn apply_theme(&self, ctx: &egui::Context) {
+    pub(super) fn configure_theme(&mut self, ctx: &egui::Context) {
+        #[cfg(target_os = "linux")]
+        {
+            self.desktop_theme =
+                if self.settings.theme == Theme::System && ctx.system_theme().is_none() {
+                    linux_theme::DesktopTheme::start(ctx.clone()).ok()
+                } else {
+                    None
+                };
+        }
+        self.apply_theme(ctx);
+    }
+
+    pub(super) fn apply_theme(&mut self, ctx: &egui::Context) {
+        let system = ctx.system_theme();
+        #[cfg(target_os = "linux")]
+        let system = system.or_else(|| self.desktop_theme.as_mut().map(|theme| theme.current()));
+        self.set_theme(ctx, system);
+    }
+
+    pub(super) fn set_theme(&self, ctx: &egui::Context, system: Option<egui::Theme>) {
         let theme = match self.settings.theme {
             Theme::Light => egui::Theme::Light,
             Theme::Dark => egui::Theme::Dark,
-            Theme::System => ctx.system_theme().unwrap_or(egui::Theme::Light),
+            Theme::System => system.unwrap_or(egui::Theme::Light),
         };
         if ctx.theme() != theme {
             ctx.set_theme(theme);
+            ctx.request_repaint();
         }
     }
 

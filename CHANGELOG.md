@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.1
+
+- **System theme on Ubuntu** — Log Lens now reads the GNOME appearance setting at startup. If Ubuntu is already in dark mode, System opens in Dark immediately and follows later desktop changes. Manual Light and Dark choices take priority.
+
+[Compare with v1.2.0](https://github.com/shalex88/log-lens/compare/v1.2.0...v1.2.1)
+
 ## v1.2.0
 
 - **Clipboard logs** — Click Paste or press Ctrl+V outside a text field to open copied text as a read-only log. Search, filter and bookmark lines as you would in a file. Pasting into Find or a filter editor still edits that field.

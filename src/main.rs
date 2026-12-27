@@ -12,7 +12,7 @@ fn main() -> eframe::Result {
             ..Default::default()
         },
         Box::new(|cc| {
-            let mut viewer = app::Viewer::new();
+            let mut viewer = app::Viewer::new(&cc.egui_ctx);
             for theme in [eframe::egui::Theme::Dark, eframe::egui::Theme::Light] {
                 cc.egui_ctx.style_mut_of(theme, |style| {
                     style.spacing.item_spacing = eframe::egui::vec2(8., 6.);

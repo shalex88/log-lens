@@ -62,6 +62,20 @@ The viewer SHALL offer Light, Dark and System appearance on Linux and Windows. I
 - **WHEN** the user selects System and the desktop reports a change in appearance
 - **THEN** the viewer adopts the reported theme
 
+#### Scenario: Follow GNOME on Linux
+- **WHEN** the window backend supplies no theme and GNOME reports `prefer-dark` at startup or during use
+- **THEN** System displays Dark
+- **AND** System returns to Light when GNOME reports `default` or `prefer-light`
+
+#### Scenario: Start with an unchanged desktop preference
+- **WHEN** Log Lens starts in System mode on Ubuntu with dark appearance already selected
+- **AND** the GNOME monitor has yet to report a change
+- **THEN** the viewer reads the current preference and displays Dark without requiring a desktop change
+
+#### Scenario: Respect a manual choice
+- **WHEN** the desktop changes appearance on Linux or Windows while Light or Dark is selected
+- **THEN** the viewer retains the selected appearance until the user chooses System
+
 ### Requirement: Open clipboard text
 On Linux and Windows the viewer SHALL open a read-only snapshot of clipboard text through Paste or Ctrl+V outside a focused editor. It SHALL identify the source as Clipboard and apply the same indexing, decoding, navigation, filtering, search, selection and bookmark behavior as a local log.
 

@@ -777,6 +777,33 @@ fn importing_conflicting_names_waits_for_confirmation() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
+fn system_theme_follows_gnome_and_respects_manual_choices() {
+    let mut app = Viewer::default();
+    let ctx = egui::Context::default();
+    app.apply_theme(&ctx);
+    assert_eq!(ctx.theme(), egui::Theme::Light);
+
+    let dark = Some(linux_theme::parse("color-scheme: 'prefer-dark'"));
+    app.set_theme(&ctx, dark);
+    assert_eq!(ctx.theme(), egui::Theme::Dark);
+
+    app.settings.theme = log_lens::Theme::Light;
+    app.set_theme(&ctx, dark);
+    assert_eq!(ctx.theme(), egui::Theme::Light);
+    app.settings.theme = log_lens::Theme::System;
+    app.set_theme(&ctx, dark);
+    assert_eq!(ctx.theme(), egui::Theme::Dark);
+
+    let light = Some(linux_theme::parse("color-scheme: 'prefer-light'"));
+    app.set_theme(&ctx, light);
+    assert_eq!(ctx.theme(), egui::Theme::Light);
+    app.settings.theme = log_lens::Theme::Dark;
+    app.set_theme(&ctx, light);
+    assert_eq!(ctx.theme(), egui::Theme::Dark);
+}
+
+#[test]
 fn theme_change_preserves_search_and_selection() {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     writeln!(file, "alpha\nerror\nerror").unwrap();
