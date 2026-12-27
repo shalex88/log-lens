@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.2
+
+- **Clear Find with Esc** — Press Esc to clear selected log text and Find in view together. This cancels any pending search and removes highlights and scrollbar markers while keeping your current line, filters and search options. If a menu is open, Esc closes it first.
+
+[Compare with v1.2.1](https://github.com/shalex88/log-lens/compare/v1.2.1...v1.2.2)
+
 ## v1.2.1
 
 - **System theme on Ubuntu** — Log Lens now reads the GNOME appearance setting at startup. If Ubuntu is already in dark mode, System opens in Dark immediately and follows later desktop changes. Manual Light and Dark choices take priority.

@@ -898,11 +898,48 @@ fn drag_text_then_find_uses_the_exact_selection() {
     let result = app.search_job.wait().unwrap();
     app.finish_search(result);
     assert_eq!(app.search.as_ref().unwrap().len(), 2);
+    let selected = app.selected;
+    draw(&mut app, vec![escape()]);
+    assert!(app.query.is_empty());
+    assert!(app.search.is_none());
+    assert!(app.text_selection.is_none());
+    assert!(!ctx.memory(|m| m.has_focus(egui::Id::unique("find"))));
+    assert_eq!(app.selected, selected);
+    assert!(app.case);
     app.query = "keep".into();
     draw(&mut app, vec![find]);
     assert_eq!(app.query, "keep");
     let empty = draw(&mut app, vec![egui::Event::Copy]);
     assert!(empty.platform_output.commands.is_empty());
+}
+
+fn escape() -> egui::Event {
+    egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+#[test]
+fn escape_clears_selected_text_and_cancels_pending_find() {
+    let mut app = Viewer::default();
+    app.finish_load(Log::index_clipboard("error".into(), |_, _| Ok(())));
+    app.query = "error".into();
+    app.start_search(false);
+    app.text_selection = Some((1, egui::text::CCursorRange::select_all_str("error")));
+    let ctx = egui::Context::default();
+    let input = egui::RawInput {
+        events: vec![escape()],
+        ..Default::default()
+    };
+    ctx.run_ui(input, |ui| app.draw(ui)).textures_delta.clear();
+    assert!(app.text_selection.is_none());
+    assert!(app.query.is_empty());
+    assert!(app.search_job.progress().is_none());
+    assert!(app.search.is_none());
 }
 
 #[test]

@@ -243,6 +243,13 @@ impl Viewer {
     pub(super) fn shortcuts(&mut self, ui: &mut Ui) {
         use egui::{Key, Modifiers};
         let shortcut = |key| ui.input_mut(|i| i.consume_key(Modifiers::CTRL, key));
+        if !egui::Popup::is_any_open(ui.ctx())
+            && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            self.text_selection = None;
+            self.query.clear();
+            self.start_search(false);
+        }
         if shortcut(Key::O) {
             self.pick_file();
         }
