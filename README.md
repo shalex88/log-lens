@@ -9,7 +9,7 @@ A Rust desktop viewer for large local logs on Windows and Linux. [Download the l
 
 ## Quick start
 
-Open or drop a log into the window.
+Open or drop a log into the window. To inspect copied text, click **Paste** or press **Ctrl+V** outside a text field. Log Lens keeps the pasted log in memory until you open another log or close the app. Use **Ctrl+S** to save it as a session.
 
 - **Ctrl+F** searches text or regex. Select text first to search for it.
 - **Filters** highlight, hide or invert matches. Save checked filters as reusable sets.

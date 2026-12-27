@@ -35,3 +35,10 @@ The viewer SHALL accept a .loglens file through Open, single-file drop and the c
 #### Scenario: Restore the active view
 - **WHEN** a session saved in All, Matches or Context is reopened
 - **THEN** the same view and selected source line are restored, including the before and after counts for Context
+
+### Requirement: Save a clipboard investigation
+The viewer SHALL allow a pasted log to be saved as a portable session on Linux and Windows with its text and investigation state.
+
+#### Scenario: Reopen a pasted log
+- **WHEN** the user saves a pasted log with bookmarks and opens the session after changing the clipboard
+- **THEN** the saved text and bookmarks are restored and the snapshot identifies Clipboard as its source

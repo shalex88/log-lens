@@ -20,6 +20,11 @@ pub(super) struct Opened {
 }
 
 impl Opened {
+    pub(super) fn clipboard(text: String, progress: &Progress) -> io::Result<Self> {
+        let log = Log::index_clipboard(text, |n, total| progress.report(n, total))?;
+        Ok(Self { log, session: None })
+    }
+
     pub(super) fn read(path: &Path, progress: &Progress) -> io::Result<Self> {
         if !path
             .extension()
@@ -82,7 +87,7 @@ impl Viewer {
         let Opened { log, session } = match result {
             Ok(opened) => opened,
             Err(error) => {
-                self.message = format!("Could not open file: {error}");
+                self.message = format!("Could not open log: {error}");
                 return;
             }
         };
@@ -117,7 +122,10 @@ impl Viewer {
 
     pub(super) fn pick_session_destination(&mut self) {
         let Some(log) = &self.log else { return };
-        let suggested = log.path().with_extension("loglens");
+        let suggested = log
+            .file_path()
+            .unwrap_or_else(|| Path::new("Clipboard"))
+            .with_extension("loglens");
         let Some(path) = rfd::FileDialog::new()
             .add_filter("Log Lens session", &["loglens"])
             .set_file_name(suggested.file_name().unwrap_or_default().to_string_lossy())
@@ -159,9 +167,9 @@ impl Viewer {
             .collect();
         let state = Session {
             source_name: self.source_name.clone().unwrap_or_else(|| {
-                log.path()
-                    .file_name()
-                    .unwrap_or_default()
+                log.file_path()
+                    .and_then(Path::file_name)
+                    .unwrap_or_else(|| "Clipboard".as_ref())
                     .to_string_lossy()
                     .into_owned()
             }),

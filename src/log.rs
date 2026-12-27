@@ -7,12 +7,24 @@ use std::time::SystemTime;
 
 const BUFFER_SIZE: usize = 128 * 1024;
 
-/// Byte offsets refer to the original file, including its line terminators.
+/// Byte offsets include the original line terminators.
 pub struct Log {
-    path: PathBuf,
+    source: Source,
     offsets: Vec<u64>,
-    backing: Mutex<Backing>,
     digest: blake3::Hash,
+}
+
+enum Source {
+    File {
+        path: PathBuf,
+        backing: Mutex<Backing>,
+    },
+    Clipboard(String),
+}
+
+enum LineReader<'a> {
+    File(BufReader<File>, u64),
+    Clipboard(&'a [u8]),
 }
 
 struct Backing {
@@ -38,7 +50,7 @@ impl Log {
     pub(crate) fn index_file(
         path: PathBuf,
         mut file: File,
-        mut progress: impl FnMut(u64, u64) -> io::Result<()>,
+        progress: impl FnMut(u64, u64) -> io::Result<()>,
     ) -> io::Result<Self> {
         let data_start = file.stream_position()?;
         let metadata = file.metadata()?;
@@ -50,7 +62,52 @@ impl Log {
         }
         let modified = metadata.modified()?;
         let identity = Handle::from_file(file.try_clone()?)?;
-        let mut reader = BufReader::with_capacity(BUFFER_SIZE, file);
+        let source = Source::File {
+            path,
+            backing: Mutex::new(Backing {
+                data_start,
+                modified,
+                identity: Some(identity),
+            }),
+        };
+        let (offsets, digest) = Self::index_bytes(
+            BufReader::with_capacity(BUFFER_SIZE, file),
+            metadata.len().saturating_sub(data_start),
+            progress,
+        )?;
+        let log = Self {
+            source,
+            offsets,
+            digest,
+        };
+        log.check_current()?;
+        Ok(log)
+    }
+
+    pub fn index_clipboard(
+        text: String,
+        progress: impl FnMut(u64, u64) -> io::Result<()>,
+    ) -> io::Result<Self> {
+        if text.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Clipboard is empty",
+            ));
+        }
+        let total = text.len() as u64;
+        let (offsets, digest) = Self::index_bytes(text.as_bytes(), total, progress)?;
+        Ok(Self {
+            source: Source::Clipboard(text),
+            offsets,
+            digest,
+        })
+    }
+
+    fn index_bytes(
+        mut reader: impl BufRead,
+        total: u64,
+        mut progress: impl FnMut(u64, u64) -> io::Result<()>,
+    ) -> io::Result<(Vec<u64>, blake3::Hash)> {
         let mut offsets = vec![0];
         let mut hash = blake3::Hasher::new();
         let mut position = 0;
@@ -59,6 +116,7 @@ impl Log {
             if chunk.is_empty() {
                 break;
             }
+            let chunk = &chunk[..chunk.len().min(BUFFER_SIZE)];
             hash.update(chunk);
             for (index, byte) in chunk.iter().enumerate() {
                 if *byte == b'\n' {
@@ -68,27 +126,24 @@ impl Log {
             let size = chunk.len();
             reader.consume(size);
             position += size as u64;
-            progress(position, metadata.len().saturating_sub(data_start))?;
+            progress(position, total)?;
         }
         if offsets.last() != Some(&position) {
             offsets.push(position);
         }
-        let log = Self {
-            path,
-            offsets,
-            backing: Mutex::new(Backing {
-                data_start,
-                modified,
-                identity: Some(identity),
-            }),
-            digest: hash.finalize(),
-        };
-        log.check_current()?;
-        Ok(log)
+        Ok((offsets, hash.finalize()))
     }
 
+    /// The source file, or an empty path for a clipboard snapshot.
     pub fn path(&self) -> &Path {
-        &self.path
+        self.file_path().unwrap_or_else(|| Path::new(""))
+    }
+
+    pub fn file_path(&self) -> Option<&Path> {
+        match &self.source {
+            Source::File { path, .. } => Some(path),
+            Source::Clipboard(_) => None,
+        }
     }
 
     pub fn digest(&self) -> blake3::Hash {
@@ -104,18 +159,24 @@ impl Log {
     }
 
     pub fn check_current(&self) -> io::Result<()> {
-        self.checked_file().map(drop)
+        match &self.source {
+            Source::File { .. } => self.checked_file().map(drop),
+            Source::Clipboard(_) => Ok(()),
+        }
     }
 
     fn backing(&self) -> io::Result<MutexGuard<'_, Backing>> {
-        self.backing
+        let Source::File { backing, .. } = &self.source else {
+            return Err(io::Error::other("Clipboard has no backing file"));
+        };
+        backing
             .lock()
             .map_err(|_| io::Error::other("Log file unavailable"))
     }
 
     fn checked_file(&self) -> io::Result<(File, u64)> {
         let backing = self.backing()?;
-        let file = File::open(&self.path)?;
+        let file = File::open(self.path())?;
         let current = Handle::from_file(file.try_clone()?)?;
         let metadata = file.metadata()?;
         if backing.identity.as_ref() != Some(&current)
@@ -137,7 +198,13 @@ impl Log {
         progress: &crate::Progress,
         mut visit: impl FnMut(usize, &str),
     ) -> io::Result<()> {
-        let (mut reader, data_start) = self.reader()?;
+        let mut reader = match &self.source {
+            Source::File { .. } => {
+                let (file, start) = self.reader()?;
+                LineReader::File(file, start)
+            }
+            Source::Clipboard(text) => LineReader::Clipboard(text.as_bytes()),
+        };
         let mut bytes = Vec::new();
         let mut previous = 0;
         for (index, number) in numbers.enumerate() {
@@ -150,10 +217,20 @@ impl Log {
                     "Line outside the file",
                 ));
             }
-            if number != previous + 1 {
-                reader.seek(SeekFrom::Start(data_start + self.offsets[number - 1]))?;
-            }
-            let text = self.read_line(&mut reader, number, &mut bytes)?;
+            let start = self.offsets[number - 1];
+            let end = self.offsets[number];
+            let line = match &mut reader {
+                LineReader::File(reader, data_start) => {
+                    if number != previous + 1 {
+                        reader.seek(SeekFrom::Start(*data_start + start))?;
+                    }
+                    bytes.resize((end - start) as usize, 0);
+                    reader.read_exact(&mut bytes)?;
+                    bytes.as_slice()
+                }
+                LineReader::Clipboard(text) => &text[start as usize..end as usize],
+            };
+            let text = Self::decode_line(number, line);
             visit(number, &text);
             previous = number;
         }
@@ -186,6 +263,15 @@ impl Log {
         output: &mut File,
         progress: &crate::Progress,
     ) -> io::Result<()> {
+        if let Source::Clipboard(text) = &self.source {
+            let mut copied = 0;
+            for chunk in text.as_bytes().chunks(BUFFER_SIZE) {
+                output.write_all(chunk)?;
+                copied += chunk.len() as u64;
+                progress.report(copied, text.len() as u64)?;
+            }
+            return Ok(());
+        }
         let (mut reader, _) = self.reader()?;
         let mut hash = blake3::Hasher::new();
         let mut copied = 0;
@@ -224,8 +310,8 @@ impl Log {
         };
         // Windows requires the old handle to be closed before replacing the file.
         backing.identity = None;
-        if let Err(error) = output.persist(&self.path) {
-            backing.identity = Handle::from_path(&self.path).ok();
+        if let Err(error) = output.persist(self.path()) {
+            backing.identity = Handle::from_path(self.path()).ok();
             return Err(error.error);
         }
         *backing = replacement;
@@ -236,23 +322,13 @@ impl Log {
         Ok(self.backing()?.data_start != 0)
     }
 
-    pub(crate) fn read_line<'a>(
-        &self,
-        reader: &mut BufReader<File>,
-        number: usize,
-        bytes: &'a mut Vec<u8>,
-    ) -> io::Result<std::borrow::Cow<'a, str>> {
-        let start = self.offsets[number - 1];
-        let size = (self.offsets[number] - start) as usize;
-        bytes.resize(size, 0);
-        reader.read_exact(bytes)?;
-        let mut line = bytes.as_slice();
+    fn decode_line(number: usize, mut line: &[u8]) -> std::borrow::Cow<'_, str> {
         if number == 1 {
             line = line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(line);
         }
         if let Some(body) = line.strip_suffix(b"\n") {
             line = body.strip_suffix(b"\r").unwrap_or(body);
         }
-        Ok(String::from_utf8_lossy(line))
+        String::from_utf8_lossy(line)
     }
 }

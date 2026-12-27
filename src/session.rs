@@ -22,7 +22,9 @@ impl Log {
         state: &impl Serialize,
         progress: &Progress,
     ) -> io::Result<()> {
-        let replacing = same_file::is_same_file(self.path(), path).unwrap_or(false);
+        let replacing = self
+            .file_path()
+            .is_some_and(|source| same_file::is_same_file(source, path).unwrap_or(false));
         if replacing && (!self.embedded()? || path.canonicalize()? != self.path()) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,

@@ -879,6 +879,47 @@ fn drag_text_then_find_uses_the_exact_selection() {
 }
 
 #[test]
+fn clipboard_paste_opens_a_log_and_round_trips_a_session() {
+    let mut app = Viewer::default();
+    let ctx = egui::Context::default();
+    let paste = |app: &mut Viewer, text: &str| {
+        let input = egui::RawInput {
+            events: vec![egui::Event::Paste(text.into())],
+            ..Default::default()
+        };
+        ctx.run_ui(input, |ui| app.draw(ui)).textures_delta.clear();
+    };
+    paste(&mut app, "first\nsecond\n");
+    if let Some(result) = app.load.wait() {
+        app.finish_open(result);
+    }
+    assert_eq!(app.log.as_ref().unwrap().len(), 2);
+    app.toggle_bookmark(2);
+    paste(&mut app, "");
+    if let Some(result) = app.load.wait() {
+        app.finish_open(result);
+    }
+    assert!(app.bookmarks.contains(&2));
+    ctx.memory_mut(|m| m.request_focus(egui::Id::unique("find")));
+    paste(&mut app, "second");
+    assert_eq!(app.query, "second");
+    assert!(app.load.progress().is_none());
+    let result = app.search_job.wait().unwrap();
+    app.finish_search(result);
+    assert_eq!(app.selected, 2);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("case.loglens");
+    app.save_session(path.clone());
+    app.saving.wait().unwrap().unwrap();
+    app.open(path);
+    let result = app.load.wait().unwrap();
+    app.finish_open(result);
+    assert_eq!(app.source_name.as_deref(), Some("Clipboard"));
+    assert_eq!(app.log.as_ref().unwrap().line(2).unwrap(), "second");
+    assert!(app.bookmarks.contains(&2));
+}
+
+#[test]
 fn focused_editor_takes_priority_over_log_selection() {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     writeln!(file, "log text").unwrap();

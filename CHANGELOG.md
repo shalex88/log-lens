@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.0
+
+- **Clipboard logs** — Click Paste or press Ctrl+V outside a text field to open copied text as a read-only log. Search, filter and bookmark lines as you would in a file. Pasting into Find or a filter editor still edits that field.
+- **Portable sessions** — Press Ctrl+S to save the pasted log and your investigation in a `.loglens` file. You can reopen it after the clipboard changes.
+
+[Compare with v1.1.0](https://github.com/shalex88/log-lens/compare/v1.1.0...v1.2.0)
+
 ## v1.1.0
 
 - **Portable sessions** — Press Ctrl+S to save the full log, applied filters, referenced sets, bookmarks and selected line in one `.loglens` file. Reopen it without the original log. All, Matches and Context restore their settings, including both Context counts.

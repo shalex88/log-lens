@@ -751,7 +751,8 @@ impl Viewer {
         if self
             .log
             .as_ref()
-            .is_some_and(|log| same_file::is_same_file(log.path(), &path).unwrap_or(false))
+            .and_then(|log| log.file_path())
+            .is_some_and(|source| same_file::is_same_file(source, &path).unwrap_or(false))
             || self
                 .settings_path
                 .as_ref()

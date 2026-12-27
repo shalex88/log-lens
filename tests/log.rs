@@ -12,6 +12,23 @@ fn lines(bytes: &[u8]) -> Vec<String> {
 }
 
 #[test]
+fn clipboard_uses_file_line_semantics_and_supports_cancellation() {
+    let text = "\u{feff}α\r\n\nlast";
+    let log = Log::index_clipboard(text.into(), |_, _| Ok(())).unwrap();
+    assert_eq!(log.len(), 3);
+    assert_eq!(
+        log.window([3, 1, 2].into_iter()).unwrap(),
+        [(3, "last".into()), (1, "α".into()), (2, String::new())]
+    );
+    assert_eq!(log.digest(), blake3::hash(text.as_bytes()));
+    assert!(Log::index_clipboard(String::new(), |_, _| Ok(())).is_err());
+    let result = Log::index_clipboard("x".repeat(300_000), |_, _| {
+        Err(std::io::ErrorKind::Interrupted.into())
+    });
+    assert!(matches!(result, Err(error) if error.kind() == std::io::ErrorKind::Interrupted));
+}
+
+#[test]
 fn empty_file_has_no_rows() {
     assert!(lines(b"").is_empty());
 }

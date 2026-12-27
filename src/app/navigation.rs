@@ -228,11 +228,22 @@ impl Viewer {
         if shortcut(Key::S) && self.can_save_session() {
             self.pick_session_destination();
         }
-        if ui.input(|input| input.events.contains(&egui::Event::Copy))
-            && ui.memory(|memory| memory.focused().is_none())
-            && let Some(text) = self.selected_text()
-        {
-            ui.copy_text(text);
+        if ui.memory(|memory| memory.focused().is_none()) {
+            if ui.input(|input| input.events.contains(&egui::Event::Copy))
+                && let Some(text) = self.selected_text()
+            {
+                ui.copy_text(text);
+            }
+            let paste = ui.input_mut(|input| {
+                let index = input
+                    .events
+                    .iter()
+                    .rposition(|event| matches!(event, egui::Event::Paste(_)))?;
+                Some(input.events.remove(index))
+            });
+            if let Some(egui::Event::Paste(text)) = paste {
+                self.start_load(move |progress| Opened::clipboard(text, progress));
+            }
         }
         if shortcut(Key::F) {
             if let Some(text) = self.selected_text() {

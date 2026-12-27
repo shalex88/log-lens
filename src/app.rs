@@ -132,14 +132,19 @@ impl Viewer {
     }
 
     pub fn open(&mut self, path: PathBuf) {
+        self.start_load(move |progress| Opened::read(&path, progress));
+    }
+
+    fn start_load(
+        &mut self,
+        work: impl FnOnce(&log_lens::Progress) -> io::Result<Opened> + Send + 'static,
+    ) {
         if self.saving.progress().is_some() {
             self.message = "Wait for the session to finish saving".into();
             return;
         }
-        self.cancel_filter();
         self.message.clear();
-        self.load
-            .start(move |progress| Opened::read(&path, progress));
+        self.load.start(work);
     }
 
     fn finish_load(&mut self, result: io::Result<Log>) {
@@ -221,7 +226,26 @@ impl Viewer {
                     self.pick_file();
                 }
                 if ui
-                    .add_enabled(self.can_save_session(), egui::Button::new("Save session…"))
+                    .button("Paste")
+                    .on_hover_text("Open clipboard text · Ctrl+V")
+                    .clicked()
+                {
+                    self.start_load(|progress| {
+                        let text = arboard::Clipboard::new()
+                            .and_then(|mut clipboard| clipboard.get_text())
+                            .map_err(|error| {
+                                io::Error::other(format!("Cannot read clipboard text: {error}"))
+                            })?;
+                        Opened::clipboard(text, progress)
+                    });
+                }
+                let save_label = if ui.max_rect().width() < 960. {
+                    "Save…"
+                } else {
+                    "Save session…"
+                };
+                if ui
+                    .add_enabled(self.can_save_session(), egui::Button::new(save_label))
                     .on_hover_text("Save the full log, filters and bookmarks · Ctrl+S")
                     .clicked()
                 {
@@ -232,18 +256,18 @@ impl Viewer {
                 self.view_controls(ui);
                 ui.separator();
                 self.theme(ui);
-                if let Some(log) = &self.log {
-                    let mut tooltip = log.path().display().to_string();
+                if let Some(path) = self.log.as_ref().and_then(|log| log.file_path()) {
+                    let mut tooltip = path.display().to_string();
                     if let Some(name) = &self.source_name {
                         tooltip.push_str(&format!("\nSnapshot of {name}"));
                     }
                     ui.add(
-                        egui::Label::new(
-                            log.path().file_name().unwrap_or_default().to_string_lossy(),
-                        )
-                        .truncate(),
+                        egui::Label::new(path.file_name().unwrap_or_default().to_string_lossy())
+                            .truncate(),
                     )
                     .on_hover_text(tooltip);
+                } else if self.log.is_some() {
+                    ui.add(egui::Label::new("Clipboard").truncate());
                 }
             });
         });
@@ -296,14 +320,16 @@ impl Viewer {
         egui::CentralPanel::default().show(ui, |ui| {
             let Some(log) = self.log.clone() else {
                 ui.centered_and_justified(|ui| {
-                    ui.label("Drop a log file here or choose Open");
+                    ui.label("Open or drop a log file, or paste text with Ctrl+V");
                 });
                 return;
             };
             if self.stale {
                 ui.label("This file changed. Reopen it to refresh the view.");
-                if ui.button("Reopen").clicked() {
-                    self.open(log.path().to_owned());
+                if let Some(path) = log.file_path()
+                    && ui.button("Reopen").clicked()
+                {
+                    self.open(path.to_owned());
                 }
                 return;
             }
@@ -329,8 +355,10 @@ impl Viewer {
                 self.cancel_filter();
                 self.search_job.cancel();
                 self.message = error.to_string();
-                if ui.button("Reopen").clicked() {
-                    self.open(log.path().to_owned());
+                if let Some(path) = log.file_path()
+                    && ui.button("Reopen").clicked()
+                {
+                    self.open(path.to_owned());
                 }
             }
         });
