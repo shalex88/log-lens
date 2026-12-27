@@ -70,6 +70,7 @@ impl Default for Settings {
 
 impl Settings {
     pub fn path() -> Option<PathBuf> {
+        // Keep the original directory so existing preferences and filter sets still load.
         directories::ProjectDirs::from("", "", "Log Lens")
             .map(|dirs| dirs.data_local_dir().join("settings.json"))
     }

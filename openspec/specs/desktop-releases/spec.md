@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Users can download and verify a ready-to-run Log Lens build for their desktop.
+Users can download and verify a ready-to-run LogLens build for their desktop.
 
 ## Requirements
 
@@ -11,7 +11,7 @@ A successful version tag SHALL publish Windows and Linux x86-64 archives with SH
 
 #### Scenario: Download a Windows build
 - **WHEN** a user extracts the Windows ZIP
-- **THEN** they can start Log Lens using the included executable
+- **THEN** they can start LogLens using the included executable
 
 #### Scenario: Download a Linux build
 - **WHEN** a user extracts the Linux tarball on a compatible desktop

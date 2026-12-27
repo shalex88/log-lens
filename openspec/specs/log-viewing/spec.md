@@ -68,7 +68,7 @@ The viewer SHALL offer Light, Dark and System appearance on Linux and Windows. I
 - **AND** System returns to Light when GNOME reports `default` or `prefer-light`
 
 #### Scenario: Start with an unchanged desktop preference
-- **WHEN** Log Lens starts in System mode on Ubuntu with dark appearance already selected
+- **WHEN** LogLens starts in System mode on Ubuntu with dark appearance already selected
 - **AND** the GNOME monitor has yet to report a change
 - **THEN** the viewer reads the current preference and displays Dark without requiring a desktop change
 
@@ -91,3 +91,14 @@ On Linux and Windows the viewer SHALL open a read-only snapshot of clipboard tex
 #### Scenario: Unavailable text or canceled load
 - **WHEN** the clipboard contains no readable text or the user cancels indexing
 - **THEN** the current investigation remains available
+
+### Requirement: Application name and version
+The viewer SHALL use LogLens as its window title and toolbar name. The toolbar SHALL show the running package version directly below the name.
+
+#### Scenario: Identify the running build
+- **WHEN** the viewer opens on Linux or Windows at the minimum window size
+- **THEN** the name and version are visible together and the toolbar controls fit beside them
+
+#### Scenario: Keep existing preferences
+- **WHEN** a user upgrades from a build with the previous display name
+- **THEN** the viewer loads the existing theme and saved filter sets

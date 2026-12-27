@@ -1,4 +1,4 @@
-//! Local log analysis for Log Lens.
+//! Local log analysis for LogLens.
 
 mod filter;
 pub use filter::{Filter, FilterMatches, Projection, Rules, View};

@@ -94,7 +94,7 @@ jobs:
           linux="log-lens-$TAG-linux-x86_64.tar.gz"
           windows="log-lens-$TAG-windows-x86_64.zip"
           sha256sum "$linux" "$windows" > SHA256SUMS
-          gh release create "$TAG" --verify-tag --title "Log Lens $TAG" \
+          gh release create "$TAG" --verify-tag --title "LogLens $TAG" \
             --notes-file "$RUNNER_TEMP/notes.md" \
             "$linux" "$windows" SHA256SUMS
       - name: Verify published release

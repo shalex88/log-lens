@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.3
+
+- **LogLens** — The window title and toolbar now use the name LogLens. The toolbar shows the running version directly below the name. Your saved themes and filter sets carry over.
+
+[Compare with v1.2.2](https://github.com/shalex88/log-lens/compare/v1.2.2...v1.2.3)
+
 ## v1.2.2
 
 - **Clear Find with Esc** — Press Esc to clear selected log text and Find in view together. This cancels any pending search and removes highlights and scrollbar markers while keeping your current line, filters and search options. If a menu is open, Esc closes it first.

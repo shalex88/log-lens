@@ -127,7 +127,7 @@ impl Viewer {
             .unwrap_or_else(|| Path::new("Clipboard"))
             .with_extension("loglens");
         let Some(path) = rfd::FileDialog::new()
-            .add_filter("Log Lens session", &["loglens"])
+            .add_filter(format!("{} session", crate::APP_NAME), &["loglens"])
             .set_file_name(suggested.file_name().unwrap_or_default().to_string_lossy())
             .save_file()
         else {

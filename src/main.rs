@@ -2,9 +2,11 @@
 
 mod app;
 
+const APP_NAME: &str = "LogLens";
+
 fn main() -> eframe::Result {
     eframe::run_native(
-        "Log Lens",
+        APP_NAME,
         eframe::NativeOptions {
             viewport: eframe::egui::ViewportBuilder::default()
                 .with_inner_size([1160., 740.])

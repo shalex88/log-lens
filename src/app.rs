@@ -221,7 +221,15 @@ impl Viewer {
             egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(14, 8));
         egui::Panel::top("toolbar").frame(toolbar).show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.heading(egui::RichText::new("Log Lens").strong().size(19.));
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.;
+                    ui.heading(egui::RichText::new(crate::APP_NAME).strong().size(19.));
+                    ui.label(
+                        egui::RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
+                            .small()
+                            .weak(),
+                    );
+                });
                 ui.separator();
                 if ui
                     .button("Open…")

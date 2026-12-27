@@ -63,6 +63,36 @@ fn add_filter_copies_the_current_find_text_and_case_setting() {
 }
 
 #[test]
+fn toolbar_shows_version_below_loglens_at_minimum_width() {
+    let ctx = egui::Context::default();
+    let mut app = Viewer::default();
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(860., 460.))),
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+    output.textures_delta.clear();
+    let label = |value: &str| {
+        output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == value => {
+                    Some(Rect::from_min_size(text.pos, text.galley.size()))
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("Missing toolbar label {value}"))
+    };
+    let name = label("LogLens");
+    let version = label(concat!("v", env!("CARGO_PKG_VERSION")));
+    assert!(version.top() >= name.bottom());
+    assert_eq!(version.left(), name.left());
+    assert!(label("Open…").left() > name.right());
+    assert!(label("System").right() <= 846.);
+}
+
+#[test]
 fn find_controls_fit_the_minimum_window() {
     let ctx = egui::Context::default();
     ctx.style_mut_of(egui::Theme::Light, |style| {
