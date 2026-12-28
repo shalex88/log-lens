@@ -82,6 +82,7 @@ pub struct Viewer {
     sidebar: bool,
     draft: Option<(Option<usize>, Filter)>,
     set_name: String,
+    renaming: Option<(String, String)>,
     overwrite: Option<String>,
     pending_import: Option<FilterSets>,
     message: String,
@@ -194,6 +195,7 @@ impl Viewer {
         self.horizontal = 0.;
         self.pending_import = None;
         self.overwrite = None;
+        self.renaming = None;
     }
 
     fn draw(&mut self, ui: &mut Ui) {

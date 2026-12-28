@@ -1,4 +1,3 @@
-use super::filters::SetSave;
 use super::*;
 use std::io::Write;
 
@@ -278,14 +277,14 @@ fn saves_only_checked_filters_and_updates_only_the_chosen_set() {
     let mut unchecked = Filter::new("unchecked");
     unchecked.enabled = false;
     app.apply_rules(vec![Filter::new("CPU"), unchecked]);
-    app.save_set("Web", SetSave::Checked);
+    app.save_set("Web");
     assert_eq!(app.settings.sets["Web"], [Filter::new("CPU")]);
     assert!(app.filters.rows[0].sets.contains("Web"));
     assert!(app.filters.rows[1].sets.is_empty());
     let mut filters = app.filters.clone();
     filters.rows.push(Filter::new("extra").into());
     app.apply_rules(filters);
-    app.save_set("All", SetSave::Checked);
+    app.save_set("All");
     app.toggle_set("Web");
     assert_eq!(app.rules.matching("CPU").next(), Some(0));
     app.toggle_set("Web");
@@ -296,17 +295,52 @@ fn saves_only_checked_filters_and_updates_only_the_chosen_set() {
         Settings::load(&path).unwrap().sets["Web"],
         [Filter::new("CPU")]
     );
-    app.save_set("Web", SetSave::Update);
+    app.save_set("Web");
     let saved = Settings::load(&path).unwrap();
-    assert_eq!(saved.sets["Web"], [Filter::new("Disk")]);
+    assert_eq!(
+        saved.sets["Web"],
+        [Filter::new("Disk"), Filter::new("extra")]
+    );
+    assert!(app.filters.rows[2].sets.contains("Web"));
     assert_eq!(
         saved.sets["All"],
         [Filter::new("CPU"), Filter::new("extra")]
     );
     app.settings_path = Some(dir.path().to_owned());
-    app.save_set("All", SetSave::Update);
+    app.save_set("All");
     assert_eq!(app.settings.sets["All"], saved.sets["All"]);
     assert!(app.message.contains("Could not save"));
+}
+
+#[test]
+fn rename_preserves_shared_filters_and_rolls_back_on_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let mut app = Viewer {
+        settings_path: Some(path.clone()),
+        ..Viewer::default()
+    };
+    app.apply_rules(vec![Filter::new("error")]);
+    app.save_set("Web");
+    app.save_set("Other");
+    app.filters.rows[0].rule.pattern = "edited".into();
+    assert!(!app.rename_set("Web", "  "));
+    assert!(!app.rename_set("Web", " Other "));
+    app.settings_path = Some(dir.path().to_owned());
+    assert!(!app.rename_set("Web", "API"));
+    assert!(app.filters.rows[0].sets.contains("Web"));
+    assert!(app.settings.sets.contains_key("Web"));
+    app.settings_path = Some(path.clone());
+    assert!(app.rename_set("Web", " API "));
+    let saved = Settings::load(&path).unwrap();
+    assert!(!saved.sets.contains_key("Web"));
+    assert_eq!(saved.sets["API"], [Filter::new("error")]);
+    assert_eq!(app.filters.rows[0].rule.pattern, "edited");
+    assert_eq!(
+        app.filters.rows[0].sets,
+        BTreeSet::from(["API".into(), "Other".into()])
+    );
+    assert_eq!(app.filters.enabled_sets, app.filters.rows[0].sets);
 }
 
 #[test]
@@ -317,7 +351,7 @@ fn export_names_use_the_set_name_and_keep_paths_out_of_the_filename() {
 }
 
 #[test]
-fn set_icons_stay_visible_and_only_allow_updates_after_an_edit() {
+fn set_icons_allow_updating_all_checked_filters_and_renaming() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = Viewer {
         sidebar: true,
@@ -409,8 +443,34 @@ fn set_icons_stay_visible_and_only_allow_updates_after_an_edit() {
     assert_eq!(app.settings.sets["Web"], [Filter::new("retry")]);
     let saved = draw(&mut app, vec![egui::Event::PointerMoved(pos2(500., 200.))]);
     assert_eq!(icon_color(&saved), disabled_color);
+    let mut filters = app.filters.clone();
+    filters.rows.push(Filter::new("standalone").into());
+    app.apply_rules(filters);
+    draw(&mut app, vec![]);
+    click(&mut app, update);
+    assert_eq!(
+        app.settings.sets["Web"],
+        [Filter::new("retry"), Filter::new("standalone")]
+    );
+    click(&mut app, pos2(139., name.y));
+    draw(&mut app, vec![]);
+    assert!(app.renaming.is_some());
+    draw(&mut app, vec![egui::Event::Text("API".into())]);
+    draw(
+        &mut app,
+        vec![egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    assert!(app.renaming.is_none());
+    assert!(app.settings.sets.contains_key("API"));
+    draw(&mut app, vec![]);
     click(&mut app, delete);
-    assert!(!app.settings.sets.contains_key("Web"));
+    assert!(app.settings.sets.is_empty());
     assert!(app.filters.rows[0].sets.is_empty());
 }
 
@@ -1262,6 +1322,11 @@ fn portable_session_restores_each_view_and_keeps_sets_local() {
         assert_eq!(restored.set_settings().sets["Web"], [Filter::new("error")]);
         assert!(!restored.set_settings().sets.contains_key("Other"));
         assert!(restored.filters.rows[0].sets.contains("Web"));
+        assert!(restored.rename_set("Web", "Session"));
+        assert_eq!(restored.settings.sets["Web"], [Filter::new("local")]);
+        assert!(restored.filters.enabled_sets.contains("Session"));
+        assert!(restored.filters.rows[0].sets.contains("Session"));
+        assert!(restored.set_settings().sets.contains_key("Session"));
         assert_eq!(restored.log.as_ref().unwrap().line(3).unwrap(), "error");
     }
     std::fs::write(&source, b"changed").unwrap();

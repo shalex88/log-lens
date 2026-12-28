@@ -51,6 +51,19 @@ fn save_icon(painter: &egui::Painter, center: egui::Pos2, stroke: egui::Stroke) 
     ));
 }
 
+fn export_icon(painter: &egui::Painter, center: egui::Pos2, stroke: egui::Stroke) {
+    let point = |x, y| center + vec2(x, y);
+    painter.add(egui::Shape::line(
+        vec![point(-6., 1.), point(-6., 6.), point(6., 6.), point(6., 1.)],
+        stroke,
+    ));
+    painter.line_segment([point(0., 2.), point(0., -6.)], stroke);
+    painter.add(egui::Shape::line(
+        vec![point(-4., -2.), point(0., -6.), point(4., -2.)],
+        stroke,
+    ));
+}
+
 fn reset_icon(painter: &egui::Painter, center: egui::Pos2, stroke: egui::Stroke) {
     let arc = (0..=18)
         .map(|step| {
@@ -170,12 +183,6 @@ impl FilterRow {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum SetSave {
-    Checked,
-    Update,
-}
-
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct FilterList {
     pub(super) rows: Vec<FilterRow>,
@@ -238,6 +245,13 @@ impl FilterList {
 
     fn checked(&self, row: &FilterRow) -> bool {
         row.rule.enabled && row.available(&self.enabled_sets)
+    }
+
+    fn checked_rules(&self) -> impl Iterator<Item = &Filter> {
+        self.rows
+            .iter()
+            .filter(|row| self.checked(row))
+            .map(|row| &row.rule)
     }
 
     fn changed_set(&self, name: &str, saved: &[Filter]) -> bool {
@@ -429,19 +443,20 @@ impl Viewer {
     }
 
     pub(super) fn filter_panel(&mut self, ui: &mut Ui) {
-        let mut filters = self.pending.as_ref().unwrap_or(&self.filters).clone();
         let mut changed = false;
         ui.horizontal(|ui| {
             ui.strong("Filters");
             ui.add_space(8.);
             if ui.button("+ Add").clicked() {
                 let mut draft = self.search_pattern();
-                draft.color = COLORS[filters.rows.len() % COLORS.len()];
+                let count = self.pending.as_ref().unwrap_or(&self.filters).rows.len();
+                draft.color = COLORS[count % COLORS.len()];
                 self.draft = Some((None, draft));
             }
         });
         ui.separator();
         self.saved_sets(ui);
+        let mut filters = self.pending.as_ref().unwrap_or(&self.filters).clone();
         if filters.rows.is_empty() && self.draft.is_none() {
             ui.label("Add a text or regex filter to highlight or hide matching lines.");
         }
@@ -547,12 +562,8 @@ impl Viewer {
                         ui.separator();
                         ui.strong("Saved sets");
                         self.transfer_controls(ui);
-                        let can_save = self.pending.is_none()
-                            && self
-                                .filters
-                                .rows
-                                .iter()
-                                .any(|row| self.filters.checked(row));
+                        let checked = self.filters.checked_rules().count();
+                        let can_save = self.pending.is_none() && checked > 0;
                         ui.horizontal(|ui| {
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.set_name)
@@ -570,7 +581,7 @@ impl Viewer {
                                 if self.set_settings().sets.contains_key(&name) {
                                     self.overwrite = Some(name);
                                 } else {
-                                    self.save_set(&name, SetSave::Checked);
+                                    self.save_named_set(&name);
                                 }
                             }
                         });
@@ -581,7 +592,7 @@ impl Viewer {
                                     .add_enabled(can_save, egui::Button::new("Replace"))
                                     .clicked()
                                 {
-                                    self.save_set(&name, SetSave::Checked);
+                                    self.save_named_set(&name);
                                 }
                                 if ui.button("Cancel").clicked() {
                                     self.overwrite = None;
@@ -590,7 +601,7 @@ impl Viewer {
                         }
                         let names: Vec<_> = self.set_settings().sets.keys().cloned().collect();
                         for name in names {
-                            self.set_controls(ui, &name);
+                            self.set_controls(ui, &name, checked);
                         }
                     });
             });
@@ -599,18 +610,21 @@ impl Viewer {
         }
     }
 
-    fn set_controls(&mut self, ui: &mut Ui, name: &str) {
+    fn set_controls(&mut self, ui: &mut Ui, name: &str, checked: usize) {
+        if self.renaming.as_ref().is_some_and(|(old, _)| old == name) {
+            self.rename_editor(ui, name);
+            return;
+        }
         let filters = self.pending.as_ref().unwrap_or(&self.filters);
         let mut enabled = filters.enabled_sets.contains(name);
+        let saved = &self.set_settings().sets[name];
         let changed = (enabled || filters.rows.iter().any(|row| row.sets.contains(name)))
-            && filters.changed_set(name, &self.set_settings().sets[name]);
+            && filters.changed_set(name, saved);
         let can_reset = changed && self.pending.is_none();
-        let can_update = can_reset
+        let can_update = self.pending.is_none()
             && enabled
-            && filters
-                .rows
-                .iter()
-                .any(|row| row.sets.contains(name) && filters.checked(row));
+            && checked > 0
+            && (changed || filters.checked_rules().ne(saved.iter()));
         ui.push_id(name, |ui| {
             ui.horizontal(|ui| {
                 if ui
@@ -629,12 +643,27 @@ impl Viewer {
                     if reset.inner {
                         self.reset_set(name);
                     }
-                    let update =
-                        ui.add_enabled_ui(can_update, |ui| action_button(ui, "Update", save_icon));
+                    let update = ui.add_enabled_ui(can_update, |ui| {
+                        action_button(
+                            ui,
+                            &format!("Update {name} with all checked filters ({checked})"),
+                            save_icon,
+                        )
+                    });
                     if update.inner {
-                        self.save_set(name, SetSave::Update);
+                        self.save_set(name);
                     }
-                    if ui.small_button("Export").clicked() {
+                    if action_button(ui, "Rename set", pencil) {
+                        self.renaming = Some((name.to_owned(), name.to_owned()));
+                        let id = egui::Id::unique("rename_set");
+                        let mut state = egui::text_edit::TextEditState::default();
+                        state
+                            .cursor
+                            .set_char_range(Some(egui::text::CCursorRange::select_all_str(name)));
+                        state.store(ui.ctx(), id);
+                        ui.memory_mut(|m| m.request_focus(id));
+                    }
+                    if action_button(ui, "Export", export_icon) {
                         self.export_file(Some(name));
                     }
                     if ui
@@ -652,7 +681,68 @@ impl Viewer {
         });
     }
 
+    fn rename_editor(&mut self, ui: &mut Ui, name: &str) {
+        let Some((_, draft)) = &mut self.renaming else {
+            return;
+        };
+        let (submit, cancel) = ui
+            .horizontal(|ui| {
+                let field = ui.add(
+                    egui::TextEdit::singleline(draft)
+                        .id(egui::Id::unique("rename_set"))
+                        .desired_width(80.),
+                );
+                let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let rename = ui.add_enabled(self.pending.is_none(), egui::Button::new("Rename"));
+                (
+                    rename.clicked() || (enter && rename.enabled()),
+                    ui.button("Cancel").clicked(),
+                )
+            })
+            .inner;
+        let new = submit.then(|| draft.clone());
+        if cancel || new.is_some_and(|new| self.rename_set(name, &new)) {
+            self.renaming = None;
+        }
+    }
+
+    pub(super) fn rename_set(&mut self, old: &str, new: &str) -> bool {
+        let new = new.trim();
+        if self.pending.is_some() {
+            return false;
+        }
+        if new.is_empty() {
+            self.message = "Enter a set name".into();
+            return false;
+        }
+        if old == new {
+            return true;
+        }
+        if self.set_settings().sets.contains_key(new) {
+            self.message = format!("A set named {new} already exists");
+            return false;
+        }
+        let rules = self.set_settings().sets[old].clone();
+        if !self.persist_set(old, Some((new, rules))) {
+            return false;
+        }
+        self.overwrite = None;
+        if self.filters.enabled_sets.remove(old) {
+            self.filters.enabled_sets.insert(new.to_owned());
+        }
+        for row in &mut self.filters.rows {
+            if row.sets.remove(old) {
+                row.sets.insert(new.to_owned());
+            }
+        }
+        self.message = format!("Renamed {old} to {new}");
+        true
+    }
+
     fn detach_set(&mut self, name: &str) {
+        if self.renaming.as_ref().is_some_and(|(old, _)| old == name) {
+            self.renaming = None;
+        }
         let mut changed = self.filters.detach_set(name);
         if let Some(pending) = &mut self.pending {
             changed |= pending.detach_set(name);
@@ -767,28 +857,27 @@ impl Viewer {
         };
     }
 
-    fn persist_set(&mut self, name: &str, rules: Option<Vec<Filter>>) -> bool {
-        if let Some(settings) = &mut self.session_settings {
-            if let Some(rules) = rules {
-                settings.sets.insert(name.to_owned(), rules);
-            } else {
-                settings.sets.remove(name);
-            }
-            return true;
-        }
-        let Some(path) = &self.settings_path else {
+    fn persist_set(&mut self, name: &str, replacement: Option<(&str, Vec<Filter>)>) -> bool {
+        if self.session_settings.is_none() && self.settings_path.is_none() {
             self.message = "Settings directory unavailable".into();
             return false;
-        };
-        let previous = match rules {
-            Some(rules) => self.settings.sets.insert(name.to_owned(), rules),
-            None => self.settings.sets.remove(name),
-        };
-        if let Err(error) = self.settings.save(path) {
+        }
+        let settings = self.session_settings.as_mut().unwrap_or(&mut self.settings);
+        let previous = settings.sets.remove(name);
+        let mut inserted = None;
+        if let Some((new, rules)) = replacement {
+            settings.sets.insert(new.to_owned(), rules);
+            inserted = Some(new);
+        }
+        if self.session_settings.is_none()
+            && let Some(path) = &self.settings_path
+            && let Err(error) = self.settings.save(path)
+        {
+            if let Some(new) = inserted {
+                self.settings.sets.remove(new);
+            }
             if let Some(previous) = previous {
                 self.settings.sets.insert(name.to_owned(), previous);
-            } else {
-                self.settings.sets.remove(name);
             }
             self.message = format!("Could not save settings: {error}");
             return false;
@@ -796,35 +885,37 @@ impl Viewer {
         true
     }
 
-    pub(super) fn save_set(&mut self, name: &str, mode: SetSave) {
+    fn save_named_set(&mut self, name: &str) {
+        if self.save_set(name) {
+            self.overwrite = None;
+            self.set_name.clear();
+        }
+    }
+
+    pub(super) fn save_set(&mut self, name: &str) -> bool {
         if self.pending.is_some() {
-            return;
+            return false;
         }
         let mut next = self.filters.clone();
         next.detach_set(name);
         let mut saved = Vec::new();
         for (row, original) in next.rows.iter_mut().zip(&self.filters.rows) {
-            if self.filters.checked(original)
-                && (mode == SetSave::Checked || original.sets.contains(name))
-            {
+            if self.filters.checked(original) {
                 row.sets.insert(name.to_owned());
                 saved.push(row.rule.clone());
             }
         }
         if saved.is_empty() {
             self.message = "Check at least one filter to save this set".into();
-            return;
+            return false;
         }
         next.enabled_sets.insert(name.to_owned());
-        if !self.persist_set(name, Some(saved)) {
-            return;
+        if !self.persist_set(name, Some((name, saved))) {
+            return false;
         }
         self.filters = next;
-        if mode == SetSave::Checked {
-            self.overwrite = None;
-            self.set_name.clear();
-        }
         self.message = format!("Saved {name}");
+        true
     }
 
     fn editor(&mut self, ui: &mut Ui, filters: &mut FilterList) {

@@ -76,7 +76,7 @@ The viewer SHALL indicate progress on long scans and let the user cancel them. O
 - **THEN** the previous scan cannot overwrite the newer results even if it finishes last
 
 ### Requirement: Reuse named filter sets
-The viewer SHALL save, load and delete named sets locally. Saving SHALL include only checked filters in their current order and preserve their options and colors. The viewer SHALL align set names at the right edge of each member’s details row and provide a checkbox per saved set. Selecting the name SHALL load that set alone. Replacing a saved name SHALL require explicit confirmation.
+The viewer SHALL save, load, rename and delete named sets locally. Saving SHALL include only checked filters in their current order and preserve their options and colors. The viewer SHALL align set names at the right edge of each member’s details row and provide a checkbox per saved set. Selecting the name SHALL load that set alone. Replacing a saved name SHALL require explicit confirmation.
 
 #### Scenario: Apply a set to another log
 - **WHEN** the user saves a set, restarts the app and loads it on a different log
@@ -97,10 +97,20 @@ The viewer SHALL save, load and delete named sets locally. Saving SHALL include 
 - **AND** unchecking it suspends its members while preserving their individual choices for reactivation
 - **AND** shared filters remain eligible through other enabled sets
 
+#### Scenario: Rename a set
+- **WHEN** the user clicks the pencil beside a saved set and enters a unique name
+- **THEN** the viewer updates the name and all membership labels while preserving the saved rules, active filters and set activation
+- **AND** the change applies only to the current session or local collection
+
+#### Scenario: Reject an invalid name
+- **WHEN** the user enters a blank name or a name already used by another set
+- **THEN** the viewer keeps the original sets and allows a correction or cancellation
+
 #### Scenario: Update a set
-- **WHEN** the user applies an edit to a member
+- **WHEN** the checked filters differ from an enabled saved set, including when a new standalone filter is checked
 - **THEN** the viewer enables the Update icon for that set without changing the stored definition
-- **AND** choosing Update saves only its checked members in their current order
+- **AND** choosing Update saves all checked filters in their current order, including filters shared with other active sets
+- **AND** the other saved definitions are preserved and Update is unavailable when there are no checked filters or filtering is pending
 
 #### Scenario: Cancel a scan
 - **WHEN** a user cancels filtering after changing set activation or membership

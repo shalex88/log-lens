@@ -245,6 +245,7 @@ impl Viewer {
         let shortcut = |key| ui.input_mut(|i| i.consume_key(Modifiers::CTRL, key));
         if !egui::Popup::is_any_open(ui.ctx())
             && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+            && self.renaming.take().is_none()
         {
             self.text_selection = None;
             self.query.clear();

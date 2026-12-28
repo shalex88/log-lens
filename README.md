@@ -15,6 +15,7 @@ Open or drop a log into the window. To inspect copied text, click **Paste** or p
 
 - **Ctrl+F** searches text or regex. Select text first to search for it. **Esc** clears the selection and Find.
 - **Filters** highlight, hide or invert matches. Save checked filters as reusable sets.
+- **Saved sets** use the pencil to rename a set. Enable a set and click **Update** to save every checked filter in list order.
 - **All**, **Matches** and **Context** control which lines you see.
 - **Ctrl+B** bookmarks a line. Teal dots mark bookmarks beside the scrollbar.
 - **Ctrl+S** saves a portable `.loglens` session with the full log, filters, bookmarks and current view. Reopen it without the original file.

@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.3.0
+
+- **Rename saved sets** — Click the pencil next to a set, type a new name and press Enter. The set keeps its filters and activation state. Press Esc to cancel.
+- **Update a set** — Enable the set and click its save icon to replace its contents with every checked filter in list order. This includes standalone filters and filters from other enabled sets. The tooltip shows how many filters will be saved. Other saved sets keep their definitions.
+
+[Compare with v1.2.5](https://github.com/shalex88/log-lens/compare/v1.2.5...v1.3.0)
+
 ## v1.2.5
 
 - **Pin to Dock on Ubuntu** — Extract LogLens to a permanent location and run it. In the empty viewer, click **Enable Pin to Dock** to create a launcher, then right-click LogLens and choose **Pin to Dock**. If you already have a launcher, you can pin it directly.
