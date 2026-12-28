@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.5
+
+- **Pin to Dock on Ubuntu** — Extract LogLens to a permanent location and run it. In the empty viewer, click **Enable Pin to Dock** to create a launcher, then right-click LogLens and choose **Pin to Dock**. If you already have a launcher, you can pin it directly.
+- **Toolbar icon** — The Logs icon now appears beside the name and version on Linux and Windows. The original [Ubuntu Yaru](https://github.com/ubuntu/yaru) icon is © 2018 Sam Hewitt, licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
+[Compare with v1.2.4](https://github.com/shalex88/log-lens/compare/v1.2.4...v1.2.5)
+
 ## v1.2.4
 
 - **Drag and drop on Ubuntu** — LogLens now uses XWayland when available so you can drop a single log or `.loglens` session onto the window. On Wayland-only desktops, use Open to choose a file.

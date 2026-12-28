@@ -7,6 +7,8 @@ A Rust desktop viewer for large local logs on Windows and Linux. [Download the l
 - **Windows x64** — Extract the ZIP and run `log-lens.exe`.
 - **Linux x86-64** — Extract the tarball and run `./log-lens`. The build targets Ubuntu 24.04.
 
+On Ubuntu, put the executable where you want to keep it. In the empty viewer, click **Enable Pin to Dock** to create a launcher for that path. Right-click LogLens in the dock and select **Pin to Dock**.
+
 ## Quick start
 
 Open or drop a log into the window. To inspect copied text, click **Paste** or press **Ctrl+V** outside a text field. LogLens keeps the pasted log in memory until you open another log or close the app. Use **Ctrl+S** to save it as a session.
@@ -25,3 +27,7 @@ Use Rust 1.95 or later. On Linux, install the Wayland, XKB and OpenGL developmen
 cargo build --locked --release
 cargo test --locked
 ```
+
+## Icon credit
+
+The toolbar uses the unmodified Logs icon from [Ubuntu Yaru](https://github.com/ubuntu/yaru), © 2018 Sam Hewitt, licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

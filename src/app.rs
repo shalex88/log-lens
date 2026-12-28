@@ -10,6 +10,8 @@ use std::time::Duration;
 
 mod filters;
 use filters::FilterList;
+#[cfg(target_os = "linux")]
+mod dock;
 mod navigation;
 mod session;
 use session::Opened;
@@ -58,6 +60,7 @@ fn bookmark_color(ui: &Ui) -> Color32 {
 
 #[derive(Default)]
 pub struct Viewer {
+    toolbar_icon: Option<egui::TextureHandle>,
     log: Option<Arc<Log>>,
     load: Job<Opened>,
     saving: Job<PathBuf>,
@@ -73,6 +76,8 @@ pub struct Viewer {
     settings: Settings,
     #[cfg(target_os = "linux")]
     desktop_theme: Option<linux_theme::DesktopTheme>,
+    #[cfg(target_os = "linux")]
+    dock_launcher: Option<PathBuf>,
     settings_path: Option<PathBuf>,
     sidebar: bool,
     draft: Option<(Option<usize>, Filter)>,
@@ -116,6 +121,8 @@ impl Viewer {
         let mut app = Self {
             sidebar: true,
             settings_path: Settings::path(),
+            #[cfg(target_os = "linux")]
+            dock_launcher: dock::missing_launcher(),
             ..Self::default()
         };
         if let Some(path) = &app.settings_path {
@@ -221,6 +228,17 @@ impl Viewer {
             egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(14, 8));
         egui::Panel::top("toolbar").frame(toolbar).show(ui, |ui| {
             ui.horizontal(|ui| {
+                let icon = self.toolbar_icon.get_or_insert_with(|| {
+                    let png = include_bytes!("../assets/log-viewer-app.png");
+                    let icon = eframe::icon_data::from_png_bytes(png).expect("valid toolbar icon");
+                    let image = egui::ColorImage::from_rgba_unmultiplied(
+                        [icon.width as usize, icon.height as usize],
+                        &icon.rgba,
+                    );
+                    ui.ctx()
+                        .load_texture("LogLens", image, egui::TextureOptions::LINEAR)
+                });
+                ui.image((icon.id(), vec2(32., 32.)));
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.;
                     ui.heading(egui::RichText::new(crate::APP_NAME).strong().size(19.));
@@ -332,8 +350,18 @@ impl Viewer {
         }
         egui::CentralPanel::default().show(ui, |ui| {
             let Some(log) = self.log.clone() else {
-                ui.centered_and_justified(|ui| {
+                ui.vertical_centered(|ui| {
+                    let height = ui.text_style_height(&egui::TextStyle::Body);
+                    #[cfg(target_os = "linux")]
+                    let height = if self.dock_launcher.is_some() {
+                        height + ui.spacing().item_spacing.y + ui.spacing().interact_size.y
+                    } else {
+                        height
+                    };
+                    ui.add_space((ui.available_height() - height).max(0.) / 2.);
                     ui.label("Open or drop a log file, or paste text with Ctrl+V");
+                    #[cfg(target_os = "linux")]
+                    self.dock_button(ui);
                 });
                 return;
             };

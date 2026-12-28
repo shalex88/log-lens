@@ -101,12 +101,36 @@ On Linux and Windows the viewer SHALL open a read-only snapshot of clipboard tex
 - **THEN** the current investigation remains available
 
 ### Requirement: Application name and version
-The viewer SHALL use LogLens as its window title and toolbar name. The toolbar SHALL show the running package version directly below the name.
+The viewer SHALL use LogLens as its window title and toolbar name. The toolbar SHALL show the running package version directly below the name and the Yaru Logs icon to the left of both labels.
 
 #### Scenario: Identify the running build
 - **WHEN** the viewer opens on Linux or Windows at the minimum window size
-- **THEN** the name and version are visible together and the toolbar controls fit beside them
+- **THEN** the icon, name and version are visible together and the toolbar controls fit beside them
 
 #### Scenario: Keep existing preferences
 - **WHEN** a user upgrades from a build with the previous display name
 - **THEN** the viewer loads the existing theme and saved filter sets
+
+#### Scenario: Use either appearance
+- **WHEN** the user switches between Light and Dark
+- **THEN** the toolbar displays the same full-color icon without requiring a desktop icon theme
+
+### Requirement: Enable Pin to Dock
+The Linux viewer SHALL offer to create a per-user desktop launcher when the empty viewer opens without one. The launcher SHALL identify LogLens and start the running executable. The viewer SHALL leave the final pinning action to the user.
+
+#### Scenario: Register on Ubuntu
+- **WHEN** a user selects Enable Pin to Dock
+- **THEN** the viewer creates LogLens.desktop in the user's applications directory and explains how to pin it
+- **AND** paths containing spaces and Unicode characters launch correctly
+
+#### Scenario: Preserve an existing launcher
+- **WHEN** the user already has a LogLens desktop entry or another process creates it during setup
+- **THEN** the viewer preserves the existing file
+
+#### Scenario: Retry after an error
+- **WHEN** the launcher cannot be written
+- **THEN** the viewer reports the failure and lets the user retry
+
+#### Scenario: Start on Windows
+- **WHEN** the user opens the viewer on Windows
+- **THEN** the Linux launcher option is absent

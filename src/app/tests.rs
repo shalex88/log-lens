@@ -63,6 +63,47 @@ fn add_filter_copies_the_current_find_text_and_case_setting() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
+fn empty_viewer_creates_a_launcher_only_after_clicking_enable_pin_to_dock() {
+    let dir = tempfile::tempdir().unwrap();
+    let launcher = dir.path().join("applications/LogLens.desktop");
+    let mut app = Viewer {
+        dock_launcher: Some(launcher.clone()),
+        sidebar: true,
+        ..Viewer::default()
+    };
+    let ctx = egui::Context::default();
+    let mut draw = |events| {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(860., 460.))),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+        output.textures_delta.clear();
+        output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == "Enable Pin to Dock" => {
+                Some(text.pos + text.galley.size() / 2.)
+            }
+            _ => None,
+        })
+    };
+    let pos = draw(vec![]).unwrap();
+    assert!(!launcher.exists());
+    let button = |pressed| egui::Event::PointerButton {
+        pos,
+        pressed,
+        button: egui::PointerButton::Primary,
+        modifiers: egui::Modifiers::NONE,
+    };
+    draw(vec![egui::Event::PointerMoved(pos), button(true)]);
+    draw(vec![button(false)]);
+    assert!(launcher.is_file());
+    assert!(draw(vec![]).is_none());
+    assert!(app.message.contains("Pin to Dock"));
+}
+
+#[test]
 fn toolbar_shows_version_below_loglens_at_minimum_width() {
     let ctx = egui::Context::default();
     let mut app = Viewer::default();
@@ -86,6 +127,19 @@ fn toolbar_shows_version_below_loglens_at_minimum_width() {
     };
     let name = label("LogLens");
     let version = label(concat!("v", env!("CARGO_PKG_VERSION")));
+    let icon = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Rect(rect) if rect.fill_texture_id() != egui::TextureId::default() => {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .expect("Missing toolbar icon");
+    assert!(icon.right() <= name.left());
+    assert!(icon.top() < name.bottom());
+    assert!(icon.bottom() > version.top());
     assert!(version.top() >= name.bottom());
     assert_eq!(version.left(), name.left());
     assert!(label("Open…").left() > name.right());
