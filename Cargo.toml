@@ -1,6 +1,6 @@
 [package]
 name = "log-lens"
-version = "1.2.3"
+version = "1.2.4"
 edition = "2024"
 rust-version = "1.95"
 description = "Desktop viewer for large local text logs"
@@ -17,6 +17,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
 directories = "6"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { version = "0.30.13", default-features = false, features = ["x11"] }
+x11rb = "0.13.2"
 
 [profile.dev]
 debug = 0

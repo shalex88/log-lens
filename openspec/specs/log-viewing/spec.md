@@ -17,6 +17,14 @@ The desktop app SHALL open one local file at a time through a file picker or sin
 - **WHEN** the user opens a missing or unreadable file while viewing another log
 - **THEN** the app explains the failure and preserves the previous view
 
+#### Scenario: Drop a file on Ubuntu
+- **WHEN** a user drops a single local log from the file manager onto LogLens in an Ubuntu Wayland session with XWayland available
+- **THEN** the viewer opens the file and shows its name and contents
+
+#### Scenario: Start with only Wayland available
+- **WHEN** a Linux desktop has no accessible X11 display
+- **THEN** the viewer can start with native Wayland and open a file with the picker
+
 ### Requirement: Decode text consistently
 The viewer SHALL interpret UTF-8 with an optional initial byte order mark, replace malformed sequences with U+FFFD and recognize LF and CRLF endings. It SHALL retain empty lines and the final unterminated line. A final terminator SHALL add no extra line.
 

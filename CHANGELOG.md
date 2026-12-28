@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.4
+
+- **Drag and drop on Ubuntu** — LogLens now uses XWayland when available so you can drop a single log or `.loglens` session onto the window. On Wayland-only desktops, use Open to choose a file.
+
+[Compare with v1.2.3](https://github.com/shalex88/log-lens/compare/v1.2.3...v1.2.4)
+
 ## v1.2.3
 
 - **LogLens** — The window title and toolbar now use the name LogLens. The toolbar shows the running version directly below the name. Your saved themes and filter sets carry over.
